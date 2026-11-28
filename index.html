@@ -1,0 +1,944 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>医学结构渲染演示</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: a render studio. Query bar on top, a five-step pipeline rail, then a large live viewport beside a notes column. */
+:root{
+  --bg:#0b0e13; --surface:#121720; --surface-2:#19212c; --line:#243042;
+  --fg:#e8edf3; --soft:#c5cfdb; --muted:#8a96a8; --accent:#7cc4ff; --ok:#56d39b; --bad:#ff7b6e;
+  --f-display:"Instrument Sans","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --f-body:"Instrument Sans","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+html,body{background:var(--bg);color:var(--fg)}
+body{margin:0}
+body{font-family:var(--f-body);font-size:15px;line-height:1.6;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 64px}
+.wrap{max-width:1260px;margin:0 auto;display:grid;gap:20px}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+header{display:grid;gap:8px}
+.eyebrow{font:500 12px/1 var(--f-mono);letter-spacing:.14em;color:var(--accent);text-transform:uppercase}
+h1{font:600 clamp(24px,3.3vw,36px)/1.22 var(--f-display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+.lead{color:var(--soft);max-width:64ch;margin:0}
+
+.query{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.query label{font:500 12px/1 var(--f-mono);color:var(--muted);letter-spacing:.1em}
+.qbox{display:flex;flex:1 1 300px;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.qbox:focus-within{border-color:var(--accent)}
+.qbox input{flex:1;min-width:0;background:transparent;border:0;color:var(--fg);font:500 17px var(--f-body);padding:10px 14px}
+.qbox input:focus{outline:none}
+.qbox button{border:0;background:var(--accent);color:#061320;font:600 15px var(--f-body);padding:0 22px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:999px;padding:5px 13px;font:500 13px var(--f-body);cursor:pointer}
+.chip:hover{border-color:var(--muted)}
+.chip[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.qmsg{flex-basis:100%;margin:0;color:var(--muted);font-size:13px}
+.qmsg:empty{display:none}
+
+.rail-label{font:500 12px/1 var(--f-mono);color:var(--muted);letter-spacing:.1em;margin-bottom:-8px}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.step{width:100%;height:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px 11px;color:var(--fg);cursor:pointer;display:grid;gap:2px;align-content:start;font:inherit;transition:border-color .2s,background .2s}
+.step:hover{border-color:#36465c}
+.step .n{font:500 11px/1.4 var(--f-mono);color:var(--muted);letter-spacing:.08em}
+.step .t{font:600 15px/1.35 var(--f-display)}
+.step .s{font-size:12px;color:var(--muted);line-height:1.4}
+.step[aria-selected="true"]{border-color:var(--accent);background:var(--surface-2);box-shadow:inset 0 -2px 0 var(--accent)}
+.step[aria-selected="true"] .n{color:var(--accent)}
+.step.run{border-color:var(--accent)}
+@media (max-width:760px){.steps{grid-template-columns:repeat(5,minmax(128px,1fr));overflow-x:auto;padding-bottom:4px}}
+
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,23rem);gap:16px;align-items:start}
+@media (max-width:980px){.stage{grid-template-columns:minmax(0,1fr)}}
+.viewport{position:relative;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#05070a;aspect-ratio:16/11;max-width:100%;touch-action:none}
+@media (max-width:600px){.viewport{aspect-ratio:1/1}}
+.viewport canvas{display:block;width:100%!important;height:100%!important;cursor:grab}
+.viewport canvas:active{cursor:grabbing}
+.labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lbl{font:600 11px/1 var(--f-mono);color:#fff;text-shadow:0 0 3px #000,0 0 6px #000;margin-top:-15px}
+.pill{background:rgba(7,9,13,.66);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);border-radius:999px;color:#e8edf3}
+.vtag{position:absolute;left:12px;top:12px;font:500 12px/1 var(--f-mono);padding:7px 11px;pointer-events:none}
+.hint{position:absolute;right:12px;top:12px;font:500 12px/1 var(--f-mono);padding:7px 11px;color:rgba(232,237,243,.75);pointer-events:none}
+.vbar{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;justify-content:space-between;pointer-events:none}
+.vbar > *{pointer-events:auto}
+.seg{display:flex;flex-wrap:wrap;gap:2px;padding:4px}
+.seg:empty{display:none}
+.seg button{border:0;background:transparent;color:#e8edf3;font:500 13px/1 var(--f-body);padding:8px 13px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:#e8edf3;color:#0b0e13}
+.seg button.warn[aria-pressed="true"]{background:var(--bad);color:#1a0705}
+.spin{border:0;font:500 12px/1 var(--f-mono);padding:9px 12px;cursor:pointer}
+.nogl{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--soft)}
+
+.notes{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;display:grid;gap:14px;min-width:0}
+.notes h2{font:600 19px/1.3 var(--f-display);margin:0;text-wrap:balance}
+.notes h3{font:600 13px/1.3 var(--f-display);margin:0;color:var(--soft)}
+.notes p{margin:0;color:var(--soft);font-size:14.5px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0;font-size:13.5px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.mono{font-family:var(--f-mono);font-size:12.5px}
+.struct{background:#fff;border-radius:12px;padding:6px;display:flex;justify-content:center;margin:0}
+.struct img{width:190px;height:190px;display:block}
+.cap{font-size:12px;color:var(--muted);margin-top:-6px}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+table.coords{border-collapse:collapse;width:100%;font:12px/1.5 var(--f-mono);font-variant-numeric:tabular-nums}
+table.coords th,table.coords td{padding:4px 10px;text-align:right;white-space:nowrap}
+table.coords th{color:var(--muted);font-weight:500;border-bottom:1px solid var(--line)}
+table.coords td:nth-child(2),table.coords th:nth-child(2){text-align:left}
+table.coords tr.more td{color:var(--muted);text-align:left}
+.note{border:1px dashed #3a4a60;border-radius:10px;padding:10px 12px;font-size:13px;color:var(--soft);line-height:1.55}
+.note b{color:var(--fg)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font:600 22px/1.2 var(--f-display);font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--soft)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.passes{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.passes li{font-size:13.5px;color:var(--soft)}
+.passes b{color:var(--fg)}
+.qc{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.qc li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.qc .ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:700 12px/1 var(--f-mono)}
+.qc li.ok .ic{background:rgba(86,211,155,.14);color:var(--ok)}
+.qc li.bad{border-color:rgba(255,123,110,.55)}
+.qc li.bad .ic{background:rgba(255,123,110,.16);color:var(--bad)}
+.qc b{font-weight:600;font-size:14px}
+.qc small{display:block;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.qc small.why{color:var(--bad)}
+.verdict{padding:10px 12px;border-radius:10px;font-weight:600;font-size:14px}
+.verdict.ok{background:rgba(86,211,155,.12);color:var(--ok)}
+.verdict.bad{background:rgba(255,123,110,.12);color:var(--bad)}
+sub{font-size:.72em;line-height:0}
+
+.truth{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.truth section{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:8px;align-content:start}
+.truth h2{font:600 15px/1.3 var(--f-display);margin:0}
+.truth ul{margin:0;padding-left:18px;color:var(--soft);font-size:14px;display:grid;gap:4px}
+.tag{display:inline-block;font:500 11px/1 var(--f-mono);letter-spacing:.08em;padding:5px 8px;border-radius:6px;width:max-content}
+.tag.real{background:rgba(86,211,155,.13);color:var(--ok)}
+.tag.sim{background:rgba(124,196,255,.13);color:var(--accent)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Demo · 结构来自数据，风格交给 AI</div>
+    <h1>用户输入一个名字，拿到一张结构正确的渲染图</h1>
+    <p class="lead">前台体验是“文生图”：用户只打字。后台分五步：识别名称、调出白模、图生图上材质、用约束图锁住形状、自动质检。下面每一步都用真实数据跑出来，3D 模型可以拖动旋转。</p>
+  </header>
+
+  <form class="query" id="qform" autocomplete="off">
+    <label for="q">用户输入</label>
+    <div class="qbox"><input id="q" name="q" value="多巴胺" aria-describedby="qmsg"><button type="submit">生成</button></div>
+    <div class="chips" id="chips" aria-label="演示内置的结构"></div>
+    <p class="qmsg" id="qmsg" aria-live="polite"></p>
+  </form>
+
+  <div class="rail-label">后台流程（点任一步查看）</div>
+  <ol class="steps" id="steps" role="tablist"></ol>
+
+  <div class="stage">
+    <div class="viewport" id="view">
+      <div class="vtag pill" id="vtag"></div>
+      <div class="hint pill">拖动旋转 · 滚轮缩放</div>
+      <div class="vbar">
+        <div class="seg pill" id="seg"></div>
+        <button class="spin pill" id="spin" type="button"></button>
+      </div>
+    </div>
+    <aside class="notes" id="notes" aria-live="polite"></aside>
+  </div>
+
+  <div class="truth">
+    <section>
+      <span class="tag real">数据来源</span>
+      <h2>结构全部来自权威数据库</h2>
+      <ul>
+        <li>多巴胺、血清素、肾上腺素、咖啡因、皮质醇：PubChem</li>
+        <li>内啡肽：PDB 8F7Q（冷冻电镜实测）</li>
+        <li>DNA 双螺旋：PDB 1BNA（X 射线晶体实测）</li>
+        <li>白模、约束图和质检都由程序自动生成，没有人工建模</li>
+      </ul>
+    </section>
+    <section>
+      <span class="tag sim">怎么看</span>
+      <h2>三步看完</h2>
+      <ul>
+        <li>在上方输入名称，或直接点选一个结构</li>
+        <li>点 ①–⑤ 查看后台每一步，第 ③ 步可以切换四种风格</li>
+        <li>第 ⑤ 步点“模拟 AI 画错”，看质检怎么拦截</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
+import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const DATA = {"mols":[{"id":"dopamine","cid":681,"zh":"多巴胺","blurb":"大脑里的神经递质，和奖赏、运动控制有关。","en":"Dopamine","formula":"C8H11NO2","mw":"153.18","iupac":"4-(2-aminoethyl)benzene-1,2-diol","smiles":"C1=CC(=C(C=C1CCN)O)O","sdf":"681\n  -OEChem-11282605273D\n\n 22 22  0     0  0  0  0  0  0999 V2000\n   -2.2392    1.9626    0.0548 O   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.3557   -0.5612    0.3868 O   0  0  0  0  0  0  0  0  0  0  0  0\n    4.4081    0.2624    0.3445 N   0  0  0  0  0  0  0  0  0  0  0  0\n    2.1628   -0.0212   -0.6613 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.7040   -0.1603   -0.3850 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.9862    0.1008    0.6289 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.0999    0.9759   -0.2919 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.1434   -1.4267   -0.2187 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.4642    0.8456   -0.0326 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.2209   -1.5570    0.0407 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.0247   -0.4208    0.1336 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.5111   -0.8817   -1.2481 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.3332    0.8564   -1.2993 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.8490   -0.7888    1.2541 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.6457    0.9593    1.2192 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.3315    1.9659   -0.4187 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.7594   -2.3195   -0.2869 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.6445   -2.5496    0.1686 H   0  0  0  0  0  0  0  0  0  0  0  0\n    4.5468    1.0868   -0.2388 H   0  0  0  0  0  0  0  0  0  0  0  0\n    4.7362   -0.5285   -0.2089 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.1541    1.6866    0.2377 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.5639   -1.5074    0.4721 H   0  0  0  0  0  0  0  0  0  0  0  0\n  1  9  1  0  0  0  0\n  1 21  1  0  0  0  0\n  2 11  1  0  0  0  0\n  2 22  1  0  0  0  0\n  3  6  1  0  0  0  0\n  3 19  1  0  0  0  0\n  3 20  1  0  0  0  0\n  4  5  1  0  0  0  0\n  4  6  1  0  0  0  0\n  4 12  1  0  0  0  0\n  4 13  1  0  0  0  0\n  5  7  2  0  0  0  0\n  5  8  1  0  0  0  0\n  6 14  1  0  0  0  0\n  6 15  1  0  0  0  0\n  7  9  1  0  0  0  0\n  7 16  1  0  0  0  0\n  8 10  2  0  0  0  0\n  8 17  1  0  0  0  0\n  9 11  2  0  0  0  0\n 10 11  1  0  0  0  0\n 10 18  1  0  0  0  0\nM  END\n> <PUBCHEM_COMPOUND_CID>\n681\n\n> <PUBCHEM_CONFORMER_RMSD>\n0.4\n\n> <PUBCHEM_CONFORMER_DIVERSEORDER>\n1\n10\n11\n6\n2\n9\n4\n8\n12\n7\n5\n3\n\n> <PUBCHEM_MMFF94_PARTIAL_CHARGES>\n18\n1 -0.53\n10 -0.15\n11 0.08\n16 0.15\n17 0.15\n18 0.15\n19 0.36\n2 -0.53\n20 0.36\n21 0.45\n22 0.45\n3 -0.99\n4 0.14\n5 -0.14\n6 0.27\n7 -0.15\n8 -0.15\n9 0.08\n\n> <PUBCHEM_EFFECTIVE_ROTOR_COUNT>\n2\n\n> <PUBCHEM_PHARMACOPHORE_FEATURES>\n5\n1 1 donor\n1 2 donor\n1 3 cation\n1 3 donor\n6 5 7 8 9 10 11 rings\n\n> <PUBCHEM_HEAVY_ATOM_COUNT>\n11\n\n> <PUBCHEM_ATOM_DEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_ATOM_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_DEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_ISOTOPIC_ATOM_COUNT>\n0\n\n> <PUBCHEM_COMPONENT_COUNT>\n1\n\n> <PUBCHEM_CACTVS_TAUTO_COUNT>\n18\n\n> <PUBCHEM_CONFORMER_ID>\n000002A900000001\n\n> <PUBCHEM_MMFF94_ENERGY>\n18.63\n\n> <PUBCHEM_FEATURE_SELFOVERLAP>\n25.376\n\n> <PUBCHEM_SHAPE_FINGERPRINT>\n10857977 72 18411698815616744384\n12251169 10 18336262431474704496\n12932764 1 17632570557228583102\n13024252 1 13406787813918322623\n14325111 11 18411418367538085596\n15219456 202 18059298656393979366\n15310529 11 14620526583701806095\n16945 1 18337965561795389591\n17846911 113 18342737420610839217\n20510252 161 18343586217817938648\n20645464 45 18060422412943193102\n20871998 184 18200316644330923263\n21040471 1 18265343815144450351\n22445834 79 17895183390516357346\n23402539 116 18341321275794639815\n23402655 69 18267570318598203973\n2748010 2 18193570960474824879\n369184 2 18201997733353704774\n53812653 166 18271524200074478465\n6333449 129 18341609295963879597\n75552 356 18408602586868045176\n\n> <PUBCHEM_SHAPE_MULTIPOLES>\n209.66\n5.32\n1.51\n0.72\n4.61\n0.13\n-0.02\n0.59\n1.19\n-1.1\n-0.03\n0.22\n-0.01\n0.11\n\n> <PUBCHEM_SHAPE_SELFOVERLAP>\n430.729\n\n> <PUBCHEM_SHAPE_VOLUME>\n121.4\n\n> <PUBCHEM_COORDINATE_TYPE>\n2\n5\n10\n\n","png":"data:image/png;base64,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"},{"id":"serotonin","cid":5202,"zh":"血清素","alias":"5-羟色胺","blurb":"神经递质，和情绪、睡眠有关。一个五元环和一个六元环拼在一起。","en":"Serotonin","formula":"C10H12N2O","mw":"176.21","iupac":"3-(2-aminoethyl)-1H-indol-5-ol","smiles":"C1=CC2=C(C=C1O)C(=CN2)CCN","sdf":"5202\n  -OEChem-11282605273D\n\n 25 26  0     0  0  0  0  0  0999 V2000\n    2.7352    2.4620    0.0975 O   0  0  0  0  0  0  0  0  0  0  0  0\n    0.1121   -2.3478   -0.1123 N   0  0  0  0  0  0  0  0  0  0  0  0\n   -4.2402    1.5678   -0.2880 N   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.1857   -0.6040    0.3372 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.1487   -0.1361    0.1781 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.3744    0.2167    0.6440 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.9428   -1.2499   -0.1030 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.1761   -1.9673    0.1523 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.0873    0.7369   -0.6178 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.7591    1.1320    0.2466 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.3223   -1.1586   -0.3198 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.1379    1.2386    0.0320 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.9057    0.1096   -0.2468 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.0828   -0.3736    1.2406 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.0842    1.0654    1.2769 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.9688   -2.7018    0.1846 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.4109   -3.2968   -0.2895 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.4225   -0.1074   -1.2312 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.3888    1.3212   -1.2284 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.1635    2.0149    0.4625 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.9207   -2.0371   -0.5368 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.9762    0.2086   -0.4111 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -4.6455    1.9395   -1.1461 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.9363    2.3734    0.2574 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.0601    3.1324    0.2995 H   0  0  0  0  0  0  0  0  0  0  0  0\n  1 12  1  0  0  0  0\n  1 25  1  0  0  0  0\n  2  7  1  0  0  0  0\n  2  8  1  0  0  0  0\n  2 17  1  0  0  0  0\n  3  9  1  0  0  0  0\n  3 23  1  0  0  0  0\n  3 24  1  0  0  0  0\n  4  5  1  0  0  0  0\n  4  6  1  0  0  0  0\n  4  8  2  0  0  0  0\n  5  7  2  0  0  0  0\n  5 10  1  0  0  0  0\n  6  9  1  0  0  0  0\n  6 14  1  0  0  0  0\n  6 15  1  0  0  0  0\n  7 11  1  0  0  0  0\n  8 16  1  0  0  0  0\n  9 18  1  0  0  0  0\n  9 19  1  0  0  0  0\n 10 12  2  0  0  0  0\n 10 20  1  0  0  0  0\n 11 13  2  0  0  0  0\n 11 21  1  0  0  0  0\n 12 13  1  0  0  0  0\n 13 22  1  0  0  0  0\nM  END\n> <PUBCHEM_COMPOUND_CID>\n5202\n\n> <PUBCHEM_CONFORMER_RMSD>\n0.6\n\n> <PUBCHEM_CONFORMER_DIVERSEORDER>\n1\n3\n4\n5\n2\n\n> <PUBCHEM_MMFF94_PARTIAL_CHARGES>\n20\n1 -0.53\n10 -0.15\n11 -0.15\n12 0.08\n13 -0.15\n16 0.15\n17 0.27\n2 0.03\n20 0.15\n21 0.15\n22 0.15\n23 0.36\n24 0.36\n25 0.45\n3 -0.99\n4 -0.18\n6 0.18\n7 -0.15\n8 -0.3\n9 0.27\n\n> <PUBCHEM_EFFECTIVE_ROTOR_COUNT>\n2\n\n> <PUBCHEM_PHARMACOPHORE_FEATURES>\n7\n1 1 donor\n1 2 cation\n1 2 donor\n1 3 cation\n1 3 donor\n5 2 4 5 7 8 rings\n6 5 7 10 11 12 13 rings\n\n> <PUBCHEM_HEAVY_ATOM_COUNT>\n13\n\n> <PUBCHEM_ATOM_DEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_ATOM_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_DEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_ISOTOPIC_ATOM_COUNT>\n0\n\n> <PUBCHEM_COMPONENT_COUNT>\n1\n\n> <PUBCHEM_CACTVS_TAUTO_COUNT>\n8\n\n> <PUBCHEM_CONFORMER_ID>\n0000145200000001\n\n> <PUBCHEM_MMFF94_ENERGY>\n14.5078\n\n> <PUBCHEM_FEATURE_SELFOVERLAP>\n35.614\n\n> <PUBCHEM_SHAPE_FINGERPRINT>\n1 1 18337389344640596151\n10149128 76 18410854395103041869\n10608611 8 18337674216931072105\n11206711 2 17910678996469409574\n11471102 20 18266457616276210541\n12654215 9 18263362482190244980\n13380535 76 18412541041624068378\n13380536 305 18338798918362509134\n13897977 150 18410293601381374237\n13922767 16 18410569544361060504\n14325111 11 18410575115012758097\n14648413 74 18337678606566892858\n14897335 6 18341044215627369776\n14911166 2 18340778035409184038\n15279308 100 18409455807833261748\n16945 1 18341343188506806586\n18186145 218 18272662224721294849\n20606313 2 18266739086794319639\n21501502 16 18338510971039135358\n21524375 3 18334571339467529659\n21639500 275 18338505340568950205\n2334 1 18196377133018128778\n23402655 69 18270674256596765325\n23559900 14 18200052719861500948\n25 1 18337110055918036775\n2748010 2 18268723864275600326\n3060560 45 18270113488138525543\n528886 8 18411979143905901802\n63268167 104 18342463607813638699\n\n> <PUBCHEM_SHAPE_MULTIPOLES>\n251.7\n5.24\n2.31\n0.7\n3.65\n0.13\n0\n-3.34\n-0.75\n-0.55\n-0.03\n0.17\n-0.02\n0.41\n\n> <PUBCHEM_SHAPE_SELFOVERLAP>\n542.645\n\n> <PUBCHEM_SHAPE_VOLUME>\n140.4\n\n> <PUBCHEM_COORDINATE_TYPE>\n2\n5\n10\n\n","png":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAFACAMAAAGNSWUOAAACUlBMVEX19fUAAABmi4sAAP/v8PC9zMx+nZ2wwsKTk5NiYmIxMTHExMSiovjv7/Xn5+cODg7/AAC4uLg9PT17e3t6enqfn59WVlZISEitra2QkJBlZWXY2NgdHR0rKyvKyso6Ojq7u7tzc3OCgoJSUvyjo/hJSfxvb2+Ghobf398WFhZZWVmcnJzJycksLCxCQkKzs7Ojo6OWlvhSUlLNzc0oKChsbGyJiYmKiopra2vX19ceHh4fHx/W1tZNTU2oqKipqalMTEwuLi7Hx8fIyMgtLS2amppbW1tcXFyZmZkPDw/m5uavr69GRkZpaWmMjIwjIyPS0tLZ2fb+Cwv3tbX17e34oKD+AQH6bW313d3+AwP5jo75jIz7aWn+IyP20tL4r6/8RkYJCf4bG/1YWPsBAf5UVPvCwvc3N/wHB/53d/rr6/WIiIhERESsrKweHv0ZGf2YmPjo6OhfX18bGxttbW2xsbFJSUmOjvkmJv0wMP2/v782NjYNDQ2Wlpba2toYGBjd3d20tLTBwcFBQUFycnI0NDSDg4Pl5eVXV1cQEBDk5OSenp4REREhISHU1NTJyfeGhvpCQvzf3/acnPlZWfsWFv4sLP1vb/qzs/j17+/4lJT5kpL3sbH3r6/9GRn+ExP3s7P+FRX7WFj6dXX7UVH8Ozv8RUX15eX8SUn8Pz/21NT229v+CQn+Bwf8Njb6aGj6YmL8MjL4o6P9Kir5e3v4lpb4mpr5fX39MDD5hYX5gYH22dn6bGz22Ng9Pfx7e/q4uPe4uPh6evo9Pf2uwMCtwMCponB4AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAKgklEQVR4nO3dh3vbxhkG8I+EYouSJVF7WIPae1iWJdvy0PKSt7N3mrRNmzTpSJq2SZq9906699577/b/KsElkARwwN3x7iC9v+exaILA4dWJA+P4gQgqr+oq2TNmxAPNNRy0uffCrFuqtiAztchea6vH9GtCtlNLzb6P77Z/VG/dD/TbEsWCrr9SM56V2KLtLsbjtfL/xAXBXioAUCrgh5JV4RjeerWtWchv5Da3K3e7MZr+0Zj+tzfEwoHf66eDzhhAqE8PhtUJyv7WVvAnovxnbLjtNwCAYlXxSr2JVJG8lu/cR0NxmQ1K95bk9joltydVqkdeW13ymspISW4vtD8U3y3b7Hg0eFO7duf+c2t+Si2NlcyT4u/Ao0XbV03Umdu0ffw8d5NOMZlbXOUNvii7wYuyG+SyQlOOe03Umz+AI7L9WEuzpZMui26Plv2qfxdssIz0N3yjP0EAAADAVIVNclnisk8WSU9YOJ9l8u9ed/eedEyJCevu2SOtrZ1K9g6g+fp0B/DV7jUIgcPCfnltVYTEY1QRsRBu9q/TXxhzfDpcg0m6KdwCISWIThdPCfEcLN/3T2QPfx12TOoJcGbSpcHMcJt6Gs3fP5W9abd/cB5Lq6G1oiN9h6ibryG2J6S3OFEjvcnXJLdXdjwMQpNzmHjLEOdy6zTjuHeE+upFk2xS4Tj7yezN0JDgCfxE9u1h2THJul+oRfv98ETRBH2DYoL7n+wGTd4ryarAHhkAAAAAAAAA7AhVu2i30cPZjA8YEc7DUWb2aZ1F+3Jnyw0NOPyxzxl9Or9umL5gdED6QHcAlnd0B2B4Q3cAlg7dARgqdgJUkn7dAViET4tV0N6uhgHdGVzsb15YaDF1pEu77gAMYb4SroWJzzinBt0BGD5b0da/99NfizbxGRk5vCSJfne9WBP+pXxEXfvDG5I+Dydq6UgTo4kvysyTU7aLcMvtLnPFKD9+9GSjd1ufkJirwHUfpmhI0/GDRBNFQ4iWqdRAQ2a0pYRvFZbx2snKZTxDNDvh8nBLfrRIv2OEzH2ywzFUL/qPC46Vb4Y2V6QTebmFf4ieVJ7DQ8y9d8eI5lVHcecRkGjUWbZMI8+A9vRnlEZx5x0w7YK6HJ58Ap5TmcOTd8BLSnP4cA+o8hsVS+l/494Px9xKVPAO4eRlbyFPjpRPby4MFO/v1n1c49gBKqlkdbh8piGLrBDFpKTb2tw65bm5ZdEntY4wTW+wHmJtsBrvn7oDRJ6ZpxgcjA8IAAAAAAAAAAAAAAAAAAAAO0Tc9OuYmh8wLr2UnFzm96DpASPI+D41P6CRr2vrrsLwUTN7MDe+dTDdeYYGvHy/2RVUdQ/AZbKiUYPWZG/qDsDyuu4ADG/rDsDyru4ALO/rDhB1pn8xX/pFV2UzvnKA8RcXMb20QUp3ABbTay+QxGv5yNfa057SncHTQEOXqW8wc/Ox+TndIbwYHC1L9zc9WYy+qLvN9BJb1Ks7AIPxNcDMvkAdmV2kzNbGnkWvipTEkami5dS+eeXnok1UouZRwZe+RXSjYBuPSkni4cvfyVS2EtIiJYmHr36XEbB6idVEyOsahnXdT375Z5+Ha4hW1v1bqGjdMoZcESn//Z+Ql5oMJl565uJWl5mqqyl3ocXNVZ+2KlKarvy0xe23lM5T4yy+lSn94aK/u6MihXDczqskap33lonGimqRHDxeukBvX1vmQ7gSpXDcT/xsVbWxi4+U1bjZcG4TdGzVnalEqSOPM1O1iczNifQ72/SYy+Nncre93Y5t/IeUluvJVUeZ8Liy5drR9LZVX8n26RNqy0XZ3THq/fBi+bZVi9qCTBx/r8eVlrTieULdR09Lz+GJJ+Bk+vUlPYgXrpfkOKk78sH3njFFr0rO4Ykv4EjmeqVKcL7rzhA9LzeIF/6PheckpvAh8Lml5iOPfy2yL1rsgTugqs877oAhLpEuhDegso9jzoDqatnyBVS4Rahy85gLV8BB2Sl82AFHJj0fXmp3OdGlMh9lS4zPTLk+tr5ChTrZGp22y7C7VTotHANJ9WgeMZGpgT5TMnF1s+juoP2HdVyKSTG7qOmI8+984Fj5TINUd+fdmgJmD20V/s52DXc3Wq8VZR/dyr6c6ze85qkbvsfSeK2orSLzXrRfzCod8eiazgBMdhV8hn8piCHkP7oDsPxXd4DIM3OcvoP5AY38roiD+T1oekAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUKoqviv9c3f8Kt1BogodKAgdKAgdKAgdCMbwrAyEZ6kgdGBgddaHLhPtKynKiA4MrM6yPvxRdCC/Omv4I9aeXAdag0PZqejAwNIdSB+3Pq+zrmq02R1In7LQgaCPpTtAxL3/hu4E0fbWu7oTRNw7b+tOEG2vv6c7QcS9+YHuBNHWavzlkc1W73/ZVWDpS+lOEG0Dxl/B3my9PboTRFy3yxWrILiuTvY84K2jXXeCCKvv6O8z/qJ+JurtbOvubuvs1Z0jYvbPNc8vxPr6O+rZ80JOttMW5lvm9uuOEkXYxRWDXVxB2MUVg11cMdjFFYRdXDHYxRWDXVxB2MUV8+C9uhNE22MP6E7A62vXff/HN/wi+SfNMebnNAfgdXXy2/bNb5M3aY3x8CNaVy/gK8nr7ZvfJ/+qNcYjD2tdvYBrvnHlB+mbP974N77la2sSdHD5uGCKuXnBBnS6+kdXfvara7kWrY5V5/7XuHFK5KDnA48JLKxQ8Rj2eLJshuTNwRtL1NQWT2g5c4Iz170Pci6oWoAvAdx2xx23sRuyX7i2yfGRoulrTUcPhQ21t7M9MtvQVfEsxrcobi68Ml0tZR+empmZcnt4MbYULE19a1tD30DmPNH5C8EW0S3411DyT7FS600rR+zbkfFJn6WPrDSt+7Xe0dXd059yTrl0kRnJBOG+x1P2JtfccNq+KX3dujvd0OwyNdXV0N5aNtV+CZ87GyhUxDg+ZldPbpL369bV5snVxsKdvQM9PQNeB/wS6dWcPccd02j2i/nA4WP2f/1ft+6OHT5Are0NXSnWWtI/Ll7iyBcFgh+SwRa33y8unBdbk6mUdCBVJ8RXZSiB3yoWZnF7xmee41+ZsVR1IM3MEj3/Iv/aTKWsA2nU3kBK+G7GR5G6DqSp6fSP117lX6GRFHYg0fgYRfj4tDulHUgT9sZmZrtw21DbgTlPP8m/VtNo6cBnn+Jfq2k0dODLL/Cv0zzqO/CVl/hXaSDVHdjcwr9CI6ntwJde4V+doZR24Asv86/NVGqOxmQ89azYusykrgPzNcS2mVwPxEaFFg9g25Yiyo/dGJuYng256PHlgy4n4VwNDYYOFiGFsRuz0xNjAZepP7XR6Li3dRp4pyqM3RiNsc8unTjjvjVnD0RwvNW5V/LcvgpjN2bHfd4RDx1tWmM0NDSYrTrpXslze1vMnSyemnY9wb4UWwzRWFElz50jP/JjbGaiaHp+5EdwO7iSp9fIj3B2diXPspEfEJpj5IeIbbsJrco//q07QdR5Xl4AAkIPgk6ogS8IHSgIHSgIHSgIHQgAAAAAAAAAAAAAAAAAAAAAAAAAAAAARvg/oQbOfrFelU0AAAAASUVORK5CYII="},{"id":"epinephrine","cid":5816,"zh":"肾上腺素","blurb":"激素兼神经递质。有一个手性中心，PubChem 给出的是天然的 R 型，3D 坐标里已经包含这个朝向。","en":"Epinephrine","formula":"C9H13NO3","mw":"183.20","iupac":"4-[(1R)-1-hydroxy-2-(methylamino)ethyl]benzene-1,2-diol","smiles":"CNC[C@@H](C1=CC(=C(C=C1)O)O)O","sdf":"5816\n  -OEChem-11282605283D\n\n 26 26  0     1  0  0  0  0  0999 V2000\n    1.7394   -2.1169   -1.0894 O   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.2941    1.0781   -1.7979 O   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.6584    0.5842    0.5722 O   0  0  0  0  0  0  0  0  0  0  0  0\n    2.6359    1.0243    0.7030 N   0  0  0  0  0  0  0  0  0  0  0  0\n    1.6787   -1.1447   -0.0373 C   0  0  2  0  0  0  0  0  0  0  0  0\n    0.2684   -0.6866    0.1208 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.6376    0.0193   -0.3576 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.3658   -0.0099   -0.9212 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.4164   -0.9343    1.3105 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.6849    0.4191   -0.7732 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.7353   -0.5053    1.4585 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.3696    0.1713    0.4166 C   0  0  0  0  0  0  0  0  0  0  0  0\n    3.5645    2.1013    0.3950 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.0210   -1.6511    0.8741 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.3808    0.4742   -1.3225 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.6478   -0.3931   -0.4831 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.1501    0.1801   -1.8589 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.0640   -1.4598    2.1315 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.9013    0.5888    1.5858 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.2571   -0.7050    2.3907 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.6646   -2.4067   -1.1652 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.2862    2.6124   -0.5325 H   0  0  0  0  0  0  0  0  0  0  0  0\n    4.5925    1.7346    0.3078 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.5401    2.8441    1.1985 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.2008    1.2997   -1.5231 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.9690    0.3259    1.4570 H   0  0  0  0  0  0  0  0  0  0  0  0\n  1  5  1  0  0  0  0\n  1 21  1  0  0  0  0\n  2 10  1  0  0  0  0\n  2 25  1  0  0  0  0\n  3 12  1  0  0  0  0\n  3 26  1  0  0  0  0\n  4  7  1  0  0  0  0\n  4 13  1  0  0  0  0\n  4 19  1  0  0  0  0\n  5  6  1  0  0  0  0\n  5  7  1  0  0  0  0\n  5 14  1  0  0  0  0\n  6  8  2  0  0  0  0\n  6  9  1  0  0  0  0\n  7 15  1  0  0  0  0\n  7 16  1  0  0  0  0\n  8 10  1  0  0  0  0\n  8 17  1  0  0  0  0\n  9 11  2  0  0  0  0\n  9 18  1  0  0  0  0\n 10 12  2  0  0  0  0\n 11 12  1  0  0  0  0\n 11 20  1  0  0  0  0\n 13 22  1  0  0  0  0\n 13 23  1  0  0  0  0\n 13 24  1  0  0  0  0\nM  END\n> <PUBCHEM_COMPOUND_CID>\n5816\n\n> <PUBCHEM_CONFORMER_RMSD>\n0.6\n\n> <PUBCHEM_CONFORMER_DIVERSEORDER>\n3\n10\n12\n2\n6\n9\n11\n13\n7\n4\n8\n5\n1\n\n> <PUBCHEM_MMFF94_PARTIAL_CHARGES>\n20\n1 -0.68\n10 0.08\n11 -0.15\n12 0.08\n13 0.27\n17 0.15\n18 0.15\n19 0.36\n2 -0.53\n20 0.15\n21 0.4\n25 0.45\n26 0.45\n3 -0.53\n4 -0.9\n5 0.42\n6 -0.14\n7 0.27\n8 -0.15\n9 -0.15\n\n> <PUBCHEM_EFFECTIVE_ROTOR_COUNT>\n3\n\n> <PUBCHEM_PHARMACOPHORE_FEATURES>\n7\n1 1 acceptor\n1 1 donor\n1 2 donor\n1 3 donor\n1 4 cation\n1 4 donor\n6 6 8 9 10 11 12 rings\n\n> <PUBCHEM_HEAVY_ATOM_COUNT>\n13\n\n> <PUBCHEM_ATOM_DEF_STEREO_COUNT>\n1\n\n> <PUBCHEM_ATOM_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_DEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_ISOTOPIC_ATOM_COUNT>\n0\n\n> <PUBCHEM_COMPONENT_COUNT>\n1\n\n> <PUBCHEM_CACTVS_TAUTO_COUNT>\n10\n\n> <PUBCHEM_CONFORMER_ID>\n000016B800000003\n\n> <PUBCHEM_MMFF94_ENERGY>\n26.6917\n\n> <PUBCHEM_FEATURE_SELFOVERLAP>\n35.527\n\n> <PUBCHEM_SHAPE_FINGERPRINT>\n10857977 72 17313114054905493339\n11031198 65 18202009840919201376\n11543360 7 18129647644006866541\n12251169 10 16660921183828107636\n12932764 1 18187649054966398251\n15310529 11 17703512099645773187\n15775835 57 17632581586520236304\n16945 1 18197209261256581695\n17846911 113 17385720305451559217\n19786989 88 18342170064052789574\n20645464 45 18113899355450983850\n20645476 183 16917350320586662269\n20871999 31 14548729672814919117\n21040471 1 16661493874593315495\n21524375 3 18267576000290842090\n21639500 275 18201430394144173552\n21947302 44 18410011009728900232\n23211744 41 18187359922078673690\n23419403 2 11160140466619490399\n23552423 10 16056329297288613799\n25610 171 17240777189024630313\n27216 239 17903914805621163448\n2748010 2 16589708925406372211\n369184 2 18040432187601303059\n4072396 5 15791725292241936153\n5084963 1 17532952514197015407\n77492 1 16845292709274023050\n\n> <PUBCHEM_SHAPE_MULTIPOLES>\n244.94\n5.22\n1.64\n1.38\n1.32\n0.02\n-0.13\n2.91\n0.87\n1.31\n-0.18\n-0.51\n-0.04\n1.23\n\n> <PUBCHEM_SHAPE_SELFOVERLAP>\n501.152\n\n> <PUBCHEM_SHAPE_VOLUME>\n142.6\n\n> <PUBCHEM_COORDINATE_TYPE>\n2\n5\n10\n\n","png":"data:image/png;base64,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"},{"id":"caffeine","cid":2519,"zh":"咖啡因","blurb":"两个环并在一起的嘌呤骨架，环的数量是质检重点。","en":"Caffeine","formula":"C8H10N4O2","mw":"194.19","iupac":"1,3,7-trimethylpurine-2,6-dione","smiles":"CN1C=NC2=C1C(=O)N(C(=O)N2C)C","sdf":"2519\n  -OEChem-11282605283D\n\n 24 25  0     0  0  0  0  0  0999 V2000\n    0.4700    2.5688    0.0006 O   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.1271   -0.4436   -0.0003 O   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.9686   -1.3125    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0\n    2.2182    0.1412   -0.0003 N   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.3477    1.0797   -0.0001 N   0  0  0  0  0  0  0  0  0  0  0  0\n    1.4119   -1.9372    0.0002 N   0  0  0  0  0  0  0  0  0  0  0  0\n    0.8579    0.2592   -0.0008 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.3897   -1.0264   -0.0004 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.0307    1.4220   -0.0006 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.9061   -0.2495   -0.0004 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.5032   -1.1998    0.0003 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.4276   -2.6960    0.0008 C   0  0  0  0  0  0  0  0  0  0  0  0\n    3.1926    1.2061    0.0003 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.2969    2.1881    0.0007 C   0  0  0  0  0  0  0  0  0  0  0  0\n    3.5163   -1.5787    0.0008 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.0451   -3.1973   -0.8937 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.5186   -2.7596    0.0011 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.0447   -3.1963    0.8957 H   0  0  0  0  0  0  0  0  0  0  0  0\n    4.1992    0.7801    0.0002 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.0468    1.8092   -0.8992 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.0466    1.8083    0.9004 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.8087    3.1651   -0.0003 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.9322    2.1027    0.8881 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.9346    2.1021   -0.8849 H   0  0  0  0  0  0  0  0  0  0  0  0\n  1  9  2  0  0  0  0\n  2 10  2  0  0  0  0\n  3  8  1  0  0  0  0\n  3 10  1  0  0  0  0\n  3 12  1  0  0  0  0\n  4  7  1  0  0  0  0\n  4 11  1  0  0  0  0\n  4 13  1  0  0  0  0\n  5  9  1  0  0  0  0\n  5 10  1  0  0  0  0\n  5 14  1  0  0  0  0\n  6  8  1  0  0  0  0\n  6 11  2  0  0  0  0\n  7  8  2  0  0  0  0\n  7  9  1  0  0  0  0\n 11 15  1  0  0  0  0\n 12 16  1  0  0  0  0\n 12 17  1  0  0  0  0\n 12 18  1  0  0  0  0\n 13 19  1  0  0  0  0\n 13 20  1  0  0  0  0\n 13 21  1  0  0  0  0\n 14 22  1  0  0  0  0\n 14 23  1  0  0  0  0\n 14 24  1  0  0  0  0\nM  END\n> <PUBCHEM_COMPOUND_CID>\n2519\n\n> <PUBCHEM_CONFORMER_RMSD>\n0.4\n\n> <PUBCHEM_CONFORMER_DIVERSEORDER>\n1\n\n> <PUBCHEM_MMFF94_PARTIAL_CHARGES>\n15\n1 -0.57\n10 0.69\n11 0.04\n12 0.3\n13 0.26\n14 0.3\n15 0.15\n2 -0.57\n3 -0.42\n4 0.05\n5 -0.42\n6 -0.57\n7 -0.24\n8 0.29\n9 0.71\n\n> <PUBCHEM_EFFECTIVE_ROTOR_COUNT>\n0\n\n> <PUBCHEM_PHARMACOPHORE_FEATURES>\n5\n1 1 acceptor\n1 2 acceptor\n3 4 6 11 cation\n5 4 6 7 8 11 rings\n6 3 5 7 8 9 10 rings\n\n> <PUBCHEM_HEAVY_ATOM_COUNT>\n14\n\n> <PUBCHEM_ATOM_DEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_ATOM_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_DEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_ISOTOPIC_ATOM_COUNT>\n0\n\n> <PUBCHEM_COMPONENT_COUNT>\n1\n\n> <PUBCHEM_CACTVS_TAUTO_COUNT>\n1\n\n> <PUBCHEM_CONFORMER_ID>\n000009D700000001\n\n> <PUBCHEM_MMFF94_ENERGY>\n22.901\n\n> <PUBCHEM_FEATURE_SELFOVERLAP>\n25.487\n\n> <PUBCHEM_SHAPE_FINGERPRINT>\n10967382 1 18338799025773621285\n11132069 177 18339075025094499008\n12524768 44 18342463625094026902\n13140716 1 17978511158789908153\n16945 1 18338517550775811621\n193761 8 15816500986559935910\n20588541 1 18339082691204868851\n21501502 16 18338796715286957384\n22802520 49 18128840606503503494\n2334 1 18338516344016692929\n23402539 116 18270382932679789735\n23552423 10 18262240993325675966\n23559900 14 18199193898169584358\n241688 4 18266458702623303353\n2748010 2 18266180539182415717\n5084963 1 17698433339235542986\n528886 8 18267580380709240570\n53812653 166 18198902694142226312\n66348 1 18339079396917369615\n\n> <PUBCHEM_SHAPE_MULTIPOLES>\n256.45\n4.01\n2.83\n0.58\n0.71\n0.08\n0\n-0.48\n0\n-0.81\n0\n0.01\n0\n0\n\n> <PUBCHEM_SHAPE_SELFOVERLAP>\n550.88\n\n> <PUBCHEM_SHAPE_VOLUME>\n143.9\n\n> <PUBCHEM_COORDINATE_TYPE>\n2\n5\n10\n\n","png":"data:image/png;base64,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"},{"id":"cortisol","cid":5754,"zh":"皮质醇","alias":"氢化可的松","blurb":"类固醇激素，俗称“压力激素”。骨架是四个环并在一起（三个六元环加一个五元环），有 7 个手性中心，没有长链，所以整体是紧凑的一团。","en":"Cortisol","formula":"C21H30O5","mw":"362.5","iupac":"(8S,9S,10R,11S,13S,14S,17R)-11,17-dihydroxy-17-(2-hydroxyacetyl)-10,13-dimethyl-2,6,7,8,9,11,12,14,15,16-decahydro-1H-cyclopenta[a]phenanthren-3-one","smiles":"C[C@]12CCC(=O)C=C1CC[C@@H]3[C@@H]2[C@H](C[C@]4([C@H]3CC[C@@]4(C(=O)CO)O)C)O","sdf":"5754\n  -OEChem-11282605533D\n\n 56 59  0     1  0  0  0  0  0999 V2000\n    3.1144   -0.2859   -1.9416 O   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.2290    2.1443    1.2399 O   0  0  0  0  0  0  0  0  0  0  0  0\n    4.3267    1.6729    0.0603 O   0  0  0  0  0  0  0  0  0  0  0  0\n    6.7987    0.5839   -0.4649 O   0  0  0  0  0  0  0  0  0  0  0  0\n   -6.4227   -0.0344   -1.3444 O   0  0  0  0  0  0  0  0  0  0  0  0\n    1.8917    0.1629    0.1439 C   0  0  1  0  0  0  0  0  0  0  0  0\n    0.9976   -1.0770   -0.0738 C   0  0  2  0  0  0  0  0  0  0  0  0\n   -0.4048   -0.9389    0.5376 C   0  0  1  0  0  0  0  0  0  0  0  0\n   -1.1203    0.2887   -0.1144 C   0  0  1  0  0  0  0  0  0  0  0  0\n    3.2007   -0.3456   -0.5210 C   0  0  1  0  0  0  0  0  0  0  0  0\n    1.2023    1.3572   -0.5469 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.6188    0.4571    0.3689 C   0  0  2  0  0  0  0  0  0  0  0  0\n   -0.2481    1.5819   -0.0645 C   0  0  2  0  0  0  0  0  0  0  0  0\n    1.8852   -2.2363    0.3713 C   0  0  0  0  0  0  0  0  0  0  0  0\n    3.3025   -1.8232   -0.0778 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.2196   -2.2201    0.2998 C   0  0  0  0  0  0  0  0  0  0  0  0\n    2.1566    0.4723    1.6434 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.3459   -0.8879    0.2342 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.6438   -2.0894    0.8180 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.3005    1.5233   -0.5375 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.7469    0.8977    1.8447 C   0  0  0  0  0  0  0  0  0  0  0  0\n    4.4119    0.4683   -0.1739 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -4.8187    1.5076   -0.4589 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -4.5569   -1.0370   -0.3282 C   0  0  0  0  0  0  0  0  0  0  0  0\n   -5.3417    0.1333   -0.7839 C   0  0  0  0  0  0  0  0  0  0  0  0\n    5.7297   -0.2757   -0.1305 C   0  0  0  0  0  0  0  0  0  0  0  0\n    0.8473   -1.2116   -1.1581 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.3282   -0.7923    1.6194 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.1826    0.0413   -1.1878 H   0  0  0  0  0  0  0  0  0  0  0  0\n    1.1651    1.1932   -1.6310 H   0  0  0  0  0  0  0  0  0  0  0  0\n    1.7893    2.2693   -0.3873 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.6965    2.3364   -0.7206 H   0  0  0  0  0  0  0  0  0  0  0  0\n    1.5866   -3.1835   -0.0893 H   0  0  0  0  0  0  0  0  0  0  0  0\n    1.8513   -2.3707    1.4585 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.9799   -1.9801    0.7680 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.6327   -2.4726   -0.8968 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -0.7411   -3.0685    0.8028 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -1.2414   -2.4588   -0.7717 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.5932    1.4674    1.7778 H   0  0  0  0  0  0  0  0  0  0  0  0\n    1.2472    0.4542    2.2478 H   0  0  0  0  0  0  0  0  0  0  0  0\n    2.8417   -0.2458    2.1066 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.6306   -2.0002    1.9112 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.1861   -3.0161    0.5933 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.0152    1.3502   -1.5848 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.9470    2.5298   -0.2833 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.0849    0.3299    2.5058 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -2.5197    1.9601    1.9758 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -3.7681    0.7560    2.2197 H   0  0  0  0  0  0  0  0  0  0  0  0\n    3.8725   -0.7647   -2.3175 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -5.2240    2.2162   -1.1896 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -5.1788    1.7970    0.5334 H   0  0  0  0  0  0  0  0  0  0  0  0\n    0.2825    2.9701    1.1999 H   0  0  0  0  0  0  0  0  0  0  0  0\n   -5.0341   -2.0073   -0.4142 H   0  0  0  0  0  0  0  0  0  0  0  0\n    5.7358   -1.0838   -0.8657 H   0  0  0  0  0  0  0  0  0  0  0  0\n    5.8942   -0.6856    0.8696 H   0  0  0  0  0  0  0  0  0  0  0  0\n    6.8615    1.2578    0.2335 H   0  0  0  0  0  0  0  0  0  0  0  0\n  1 10  1  0  0  0  0\n  1 49  1  0  0  0  0\n  2 13  1  0  0  0  0\n  2 52  1  0  0  0  0\n  3 22  2  0  0  0  0\n  4 26  1  0  0  0  0\n  4 56  1  0  0  0  0\n  5 25  2  0  0  0  0\n  6  7  1  0  0  0  0\n  6 10  1  0  0  0  0\n  6 11  1  0  0  0  0\n  6 17  1  0  0  0  0\n  7  8  1  0  0  0  0\n  7 14  1  0  0  0  0\n  7 27  1  0  0  0  0\n  8  9  1  0  0  0  0\n  8 16  1  0  0  0  0\n  8 28  1  0  0  0  0\n  9 12  1  0  0  0  0\n  9 13  1  0  0  0  0\n  9 29  1  0  0  0  0\n 10 15  1  0  0  0  0\n 10 22  1  0  0  0  0\n 11 13  1  0  0  0  0\n 11 30  1  0  0  0  0\n 11 31  1  0  0  0  0\n 12 18  1  0  0  0  0\n 12 20  1  0  0  0  0\n 12 21  1  0  0  0  0\n 13 32  1  0  0  0  0\n 14 15  1  0  0  0  0\n 14 33  1  0  0  0  0\n 14 34  1  0  0  0  0\n 15 35  1  0  0  0  0\n 15 36  1  0  0  0  0\n 16 19  1  0  0  0  0\n 16 37  1  0  0  0  0\n 16 38  1  0  0  0  0\n 17 39  1  0  0  0  0\n 17 40  1  0  0  0  0\n 17 41  1  0  0  0  0\n 18 19  1  0  0  0  0\n 18 24  2  0  0  0  0\n 19 42  1  0  0  0  0\n 19 43  1  0  0  0  0\n 20 23  1  0  0  0  0\n 20 44  1  0  0  0  0\n 20 45  1  0  0  0  0\n 21 46  1  0  0  0  0\n 21 47  1  0  0  0  0\n 21 48  1  0  0  0  0\n 22 26  1  0  0  0  0\n 23 25  1  0  0  0  0\n 23 50  1  0  0  0  0\n 23 51  1  0  0  0  0\n 24 25  1  0  0  0  0\n 24 53  1  0  0  0  0\n 26 54  1  0  0  0  0\n 26 55  1  0  0  0  0\nM  END\n> <PUBCHEM_COMPOUND_CID>\n5754\n\n> <PUBCHEM_CONFORMER_RMSD>\n0.8\n\n> <PUBCHEM_CONFORMER_DIVERSEORDER>\n1\n2\n\n> <PUBCHEM_MMFF94_PARTIAL_CHARGES>\n19\n1 -0.68\n10 0.34\n12 0.14\n13 0.28\n18 -0.28\n19 0.14\n2 -0.68\n22 0.45\n23 0.06\n24 -0.14\n25 0.49\n26 0.34\n3 -0.57\n4 -0.68\n49 0.4\n5 -0.57\n52 0.4\n53 0.15\n56 0.4\n\n> <PUBCHEM_EFFECTIVE_ROTOR_COUNT>\n3.8\n\n> <PUBCHEM_PHARMACOPHORE_FEATURES>\n12\n1 1 acceptor\n1 1 donor\n1 2 acceptor\n1 2 donor\n1 3 acceptor\n1 4 acceptor\n1 4 donor\n1 5 acceptor\n5 6 7 10 14 15 rings\n6 12 18 20 23 24 25 rings\n6 6 7 8 9 11 13 rings\n6 8 9 12 16 18 19 rings\n\n> <PUBCHEM_HEAVY_ATOM_COUNT>\n26\n\n> <PUBCHEM_ATOM_DEF_STEREO_COUNT>\n7\n\n> <PUBCHEM_ATOM_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_DEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_BOND_UDEF_STEREO_COUNT>\n0\n\n> <PUBCHEM_ISOTOPIC_ATOM_COUNT>\n0\n\n> <PUBCHEM_COMPONENT_COUNT>\n1\n\n> <PUBCHEM_CACTVS_TAUTO_COUNT>\n15\n\n> <PUBCHEM_CONFORMER_ID>\n0000167A00000001\n\n> <PUBCHEM_MMFF94_ENERGY>\n85.0863\n\n> <PUBCHEM_FEATURE_SELFOVERLAP>\n60.996\n\n> <PUBCHEM_SHAPE_FINGERPRINT>\n10366900 7 17917991672175146074\n10498660 4 18408889524763672473\n10906281 52 18341347607985845683\n11315181 36 18130792282518495720\n12011746 2 18341891904727391439\n12236239 1 18060137604787030645\n12403814 3 17240481403427723823\n12516196 113 17775562044062305241\n12596602 18 13614524056371416254\n12788726 201 17988081067548850729\n13140716 1 18265349476001296808\n13224815 77 18343024371618182666\n14849402 71 10303228262883412618\n14931854 50 18411412878749210413\n15196674 1 18408604725572198827\n15238133 3 14273737309224184039\n15375358 24 18409450292905420890\n15788980 27 17095527309454736952\n1601671 61 18260265248113354012\n16945 1 18261122880046750585\n17349148 13 18410004429580546211\n18608769 82 18261959656616516491\n18681886 176 18337386153770032520\n19862831 5 18409730643049138363\n200 152 17917708003124163943\n20511986 3 18113885079285796338\n20645477 70 18130507435860751606\n21029758 11 18343300379565872769\n21267235 1 18337964470652351643\n21285901 2 17968650511269078327\n21857420 4 12342185328057798381\n221357 26 18341603807813301061\n22393880 68 18413101771327272199\n23402539 116 18409728474217079222\n23559900 14 18340200890230348120\n23569914 152 17049928088149316461\n2871803 45 18411138013479345358\n3004659 81 18187925019821925458\n335352 9 18335420187923670678\n34797466 226 17703794742473936260\n34934 24 18333730204303173866\n350125 39 18336554919000698507\n3545911 37 18408041818700104899\n3633792 109 18264201422821744903\n465052 167 11167937000249878013\n484989 97 18193835071553554375\n5104073 3 18334017155252301027\n5283173 99 18337104575445464629\n59755656 215 18335706001593323438\n59755656 520 18113329825560919743\n9709674 26 18341059514554586038\n\n> <PUBCHEM_SHAPE_MULTIPOLES>\n505.72\n12.37\n2.14\n1.19\n2.59\n0.54\n-0.2\n-1.82\n4.07\n-0.35\n-0.31\n-0.33\n-0.22\n0.2\n\n> <PUBCHEM_SHAPE_SELFOVERLAP>\n1088.966\n\n> <PUBCHEM_SHAPE_VOLUME>\n274.5\n\n> <PUBCHEM_COORDINATE_TYPE>\n2\n5\n10\n\n","png":"data:image/png;base64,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"}],"dna":{"pdbId":"1BNA","zh":"DNA 双螺旋","en":"B-DNA dodecamer","seq":"CGCGAATTCGCG","method":"X 射线晶体衍射，分辨率 1.9 Å","authors":"Drew, Dickerson 等，1981","blurb":"最经典的 B 型 DNA 实测结构，12 个碱基对，两条链。","pdb":"ATOM      1  O5'  DC A   1      18.935  34.195  25.617  1.00 64.35           O\nATOM      2  C5'  DC A   1      19.130  33.921  24.219  1.00 44.69           C\nATOM      3  C4'  DC A   1      19.961  32.668  24.100  1.00 31.28           C\nATOM      4  O4'  DC A   1      19.360  31.583  24.852  1.00 37.45           O\nATOM      5  C3'  DC A   1      20.172  32.122  22.694  1.00 46.72           C\nATOM      6  O3'  DC A   1      21.350  31.325  22.681  1.00 48.89           O\nATOM      7  C2'  DC A   1      18.948  31.223  22.647  1.00 30.88           C\nATOM      8  C1'  DC A   1      19.231  30.482  23.944  1.00 36.58           C\nATOM      9  N1   DC A   1      18.070  29.661  24.380  1.00 40.51           N\nATOM     10  C2   DC A   1      18.224  28.454  25.015  1.00 16.62           C\nATOM     11  O2   DC A   1      19.360  28.014  25.214  1.00 27.75           O\nATOM     12  N3   DC A   1      17.143  27.761  25.377  1.00 20.55           N\nATOM     13  C4   DC A   1      15.917  28.226  25.120  1.00 34.72           C\nATOM     14  N4   DC A   1      14.828  27.477  25.444  1.00 40.31           N\nATOM     15  C5   DC A   1      15.719  29.442  24.471  1.00 30.78           C\nATOM     16  C6   DC A   1      16.843  30.171  24.101  1.00 25.90           C\nATOM     17  P    DG A   2      22.409  31.286  21.483  1.00 58.85           P\nATOM     18  OP1  DG A   2      23.536  32.157  21.851  1.00 57.82           O\nATOM     19  OP2  DG A   2      21.822  31.459  20.139  1.00 78.33           O\nATOM     20  O5'  DG A   2      22.840  29.751  21.498  1.00 40.36           O\nATOM     21  C5'  DG A   2      23.543  29.175  22.594  1.00 47.19           C\nATOM     22  C4'  DG A   2      23.494  27.709  22.279  1.00 47.81           C\nATOM     23  O4'  DG A   2      22.193  27.252  22.674  1.00 38.76           O\nATOM     24  C3'  DG A   2      23.693  27.325  20.807  1.00 28.58           C\nATOM     25  O3'  DG A   2      24.723  26.320  20.653  1.00 40.44           O\nATOM     26  C2'  DG A   2      22.273  26.885  20.416  1.00 21.14           C\nATOM     27  C1'  DG A   2      21.721  26.304  21.716  1.00 33.95           C\nATOM     28  N9   DG A   2      20.237  26.470  21.780  1.00 34.00           N\nATOM     29  C8   DG A   2      19.526  27.584  21.429  1.00 36.47           C\nATOM     30  N7   DG A   2      18.207  27.455  21.636  1.00 32.37           N\nATOM     31  C5   DG A   2      18.083  26.212  22.142  1.00 15.06           C\nATOM     32  C6   DG A   2      16.904  25.525  22.545  1.00 11.88           C\nATOM     33  O6   DG A   2      15.739  25.916  22.518  1.00 21.30           O\nATOM     34  N1   DG A   2      17.197  24.279  23.037  1.00 15.44           N\nATOM     35  C2   DG A   2      18.434  23.717  23.155  1.00  9.63           C\nATOM     36  N2   DG A   2      18.508  22.456  23.668  1.00 16.69           N\nATOM     37  N3   DG A   2      19.537  24.360  22.770  1.00 30.98           N\nATOM     38  C4   DG A   2      19.290  25.594  22.274  1.00 18.56           C\nATOM     39  P    DC A   3      25.064  25.621  19.252  1.00 44.67           P\nATOM     40  OP1  DC A   3      26.506  25.316  19.220  1.00 53.89           O\nATOM     41  OP2  DC A   3      24.559  26.412  18.115  1.00 57.79           O\nATOM     42  O5'  DC A   3      24.260  24.246  19.327  1.00 35.42           O\nATOM     43  C5'  DC A   3      24.584  23.285  20.335  1.00 45.75           C\nATOM     44  C4'  DC A   3      23.523  22.233  20.245  1.00 43.02           C\nATOM     45  O4'  DC A   3      22.256  22.844  20.453  1.00 36.85           O\nATOM     46  C3'  DC A   3      23.424  21.557  18.903  1.00 40.14           C\nATOM     47  O3'  DC A   3      24.121  20.309  18.928  1.00 49.62           O\nATOM     48  C2'  DC A   3      21.930  21.406  18.661  1.00 53.79           C\nATOM     49  C1'  DC A   3      21.278  21.966  19.909  1.00 22.18           C\nATOM     50  N1   DC A   3      20.196  22.889  19.521  1.00 25.44           N\nATOM     51  C2   DC A   3      18.909  22.584  19.816  1.00 19.81           C\nATOM     52  O2   DC A   3      18.685  21.512  20.382  1.00 29.92           O\nATOM     53  N3   DC A   3      17.935  23.447  19.502  1.00 21.59           N\nATOM     54  C4   DC A   3      18.217  24.603  18.897  1.00 14.01           C\nATOM     55  N4   DC A   3      17.221  25.499  18.629  1.00 26.88           N\nATOM     56  C5   DC A   3      19.526  24.945  18.571  1.00 27.59           C\nATOM     57  C6   DC A   3      20.537  24.048  18.899  1.00 27.05           C\nATOM     58  P    DG A   4      24.249  19.412  17.617  1.00 44.54           P\nATOM     59  OP1  DG A   4      25.420  18.535  17.765  1.00 61.90           O\nATOM     60  OP2  DG A   4      24.208  20.296  16.440  1.00 37.36           O\nATOM     61  O5'  DG A   4      22.931  18.537  17.670  1.00 32.01           O\nATOM     62  C5'  DG A   4      22.714  17.625  18.753  1.00 37.89           C\nATOM     63  C4'  DG A   4      21.393  16.960  18.505  1.00 53.00           C\nATOM     64  O4'  DG A   4      20.353  17.952  18.496  1.00 38.79           O\nATOM     65  C3'  DG A   4      21.264  16.229  17.176  1.00 56.72           C\nATOM     66  O3'  DG A   4      20.284  15.214  17.238  1.00 64.12           O\nATOM     67  C2'  DG A   4      20.793  17.368  16.288  1.00 40.81           C\nATOM     68  C1'  DG A   4      19.716  17.901  17.218  1.00 30.52           C\nATOM     69  N9   DG A   4      19.305  19.281  16.869  1.00 28.53           N\nATOM     70  C8   DG A   4      20.017  20.263  16.232  1.00 27.82           C\nATOM     71  N7   DG A   4      19.313  21.394  16.077  1.00 28.01           N\nATOM     72  C5   DG A   4      18.121  21.100  16.635  1.00 23.22           C\nATOM     73  C6   DG A   4      16.952  21.904  16.749  1.00 29.21           C\nATOM     74  O6   DG A   4      16.769  23.057  16.368  1.00 38.58           O\nATOM     75  N1   DG A   4      15.933  21.214  17.352  1.00 27.94           N\nATOM     76  C2   DG A   4      15.972  19.930  17.816  1.00 23.44           C\nATOM     77  N2   DG A   4      14.831  19.416  18.353  1.00 42.64           N\nATOM     78  N3   DG A   4      17.068  19.179  17.717  1.00 21.56           N\nATOM     79  C4   DG A   4      18.084  19.825  17.121  1.00 23.44           C\nATOM     80  P    DA A   5      20.356  13.969  16.245  1.00 57.01           P\nATOM     81  OP1  DA A   5      21.116  12.891  16.892  1.00 58.59           O\nATOM     82  OP2  DA A   5      20.837  14.423  14.910  1.00 51.96           O\nATOM     83  O5'  DA A   5      18.810  13.581  16.161  1.00 47.12           O\nATOM     84  C5'  DA A   5      18.015  13.569  17.362  1.00 47.67           C\nATOM     85  C4'  DA A   5      16.672  14.088  16.957  1.00 64.79           C\nATOM     86  O4'  DA A   5      16.842  15.447  16.561  1.00 47.60           O\nATOM     87  C3'  DA A   5      16.019  13.393  15.764  1.00 51.50           C\nATOM     88  O3'  DA A   5      14.762  12.796  16.120  1.00 52.18           O\nATOM     89  C2'  DA A   5      15.952  14.498  14.696  1.00 45.00           C\nATOM     90  C1'  DA A   5      15.851  15.732  15.569  1.00 26.88           C\nATOM     91  N9   DA A   5      16.391  16.916  14.867  1.00 16.69           N\nATOM     92  C8   DA A   5      17.658  17.103  14.382  1.00 28.14           C\nATOM     93  N7   DA A   5      17.863  18.346  13.913  1.00 34.85           N\nATOM     94  C5   DA A   5      16.673  18.953  14.098  1.00 22.49           C\nATOM     95  C6   DA A   5      16.230  20.279  13.819  1.00 18.12           C\nATOM     96  N6   DA A   5      17.045  21.222  13.268  1.00 29.30           N\nATOM     97  N1   DA A   5      14.966  20.578  14.118  1.00 27.61           N\nATOM     98  C2   DA A   5      14.178  19.652  14.669  1.00 18.53           C\nATOM     99  N3   DA A   5      14.463  18.392  14.984  1.00 29.16           N\nATOM    100  C4   DA A   5      15.750  18.110  14.661  1.00 15.08           C\nATOM    101  P    DA A   6      13.866  12.006  15.063  1.00 43.68           P\nATOM    102  OP1  DA A   6      13.028  11.039  15.800  1.00 42.55           O\nATOM    103  OP2  DA A   6      14.715  11.499  13.968  1.00 54.20           O\nATOM    104  O5'  DA A   6      12.879  13.111  14.480  1.00 28.20           O\nATOM    105  C5'  DA A   6      11.802  13.597  15.290  1.00 42.29           C\nATOM    106  C4'  DA A   6      11.111  14.603  14.435  1.00 33.23           C\nATOM    107  O4'  DA A   6      12.152  15.460  13.962  1.00 41.48           O\nATOM    108  C3'  DA A   6      10.417  14.070  13.187  1.00 18.16           C\nATOM    109  O3'  DA A   6       9.007  14.369  13.181  1.00 30.42           O\nATOM    110  C2'  DA A   6      11.240  14.692  12.061  1.00 52.97           C\nATOM    111  C1'  DA A   6      11.699  15.974  12.719  1.00 38.93           C\nATOM    112  N9   DA A   6      12.918  16.526  12.078  1.00 19.06           N\nATOM    113  C8   DA A   6      14.115  15.899  11.868  1.00 17.83           C\nATOM    114  N7   DA A   6      15.049  16.714  11.356  1.00 29.55           N\nATOM    115  C5   DA A   6      14.416  17.901  11.246  1.00 19.88           C\nATOM    116  C6   DA A   6      14.873  19.187  10.815  1.00 17.26           C\nATOM    117  N6   DA A   6      16.161  19.418  10.427  1.00 19.85           N\nATOM    118  N1   DA A   6      13.999  20.191  10.852  1.00 17.93           N\nATOM    119  C2   DA A   6      12.753  19.962  11.272  1.00 23.00           C\nATOM    120  N3   DA A   6      12.210  18.824  11.698  1.00 21.37           N\nATOM    121  C4   DA A   6      13.116  17.823  11.657  1.00 15.93           C\nATOM    122  P    DT A   7       8.081  14.050  11.915  1.00 40.72           P\nATOM    123  OP1  DT A   7       6.668  13.960  12.342  1.00 46.75           O\nATOM    124  OP2  DT A   7       8.600  12.894  11.137  1.00 42.53           O\nATOM    125  O5'  DT A   7       8.239  15.387  11.076  1.00 35.21           O\nATOM    126  C5'  DT A   7       7.907  16.635  11.686  1.00 34.88           C\nATOM    127  C4'  DT A   7       8.162  17.628  10.598  1.00 31.45           C\nATOM    128  O4'  DT A   7       9.543  17.580  10.279  1.00 46.82           O\nATOM    129  C3'  DT A   7       7.461  17.284   9.296  1.00 23.76           C\nATOM    130  O3'  DT A   7       6.251  18.034   9.162  1.00 44.27           O\nATOM    131  C2'  DT A   7       8.532  17.527   8.223  1.00 26.30           C\nATOM    132  C1'  DT A   7       9.644  18.209   9.019  1.00 28.96           C\nATOM    133  N1   DT A   7      11.021  17.903   8.565  1.00 20.47           N\nATOM    134  C2   DT A   7      11.822  18.923   8.176  1.00 28.01           C\nATOM    135  O2   DT A   7      11.383  20.077   8.143  1.00 40.01           O\nATOM    136  N3   DT A   7      13.119  18.641   7.852  1.00 27.94           N\nATOM    137  C4   DT A   7      13.633  17.372   7.882  1.00 15.14           C\nATOM    138  O4   DT A   7      14.830  17.222   7.619  1.00 32.54           O\nATOM    139  C5   DT A   7      12.781  16.325   8.235  1.00 10.83           C\nATOM    140  C7   DT A   7      13.269  14.902   8.236  1.00 36.33           C\nATOM    141  C6   DT A   7      11.465  16.616   8.594  1.00 12.19           C\nATOM    142  P    DT A   8       5.384  17.990   7.824  1.00 49.10           P\nATOM    143  OP1  DT A   8       4.025  18.444   8.180  1.00 41.11           O\nATOM    144  OP2  DT A   8       5.458  16.668   7.160  1.00 39.21           O\nATOM    145  O5'  DT A   8       6.086  19.118   6.927  1.00 48.80           O\nATOM    146  C5'  DT A   8       6.146  20.478   7.418  1.00 34.73           C\nATOM    147  C4'  DT A   8       6.995  21.229   6.438  1.00 28.73           C\nATOM    148  O4'  DT A   8       8.188  20.458   6.284  1.00 39.07           O\nATOM    149  C3'  DT A   8       6.418  21.332   5.029  1.00 37.88           C\nATOM    150  O3'  DT A   8       5.967  22.667   4.696  1.00 52.04           O\nATOM    151  C2'  DT A   8       7.513  20.718   4.139  1.00 32.80           C\nATOM    152  C1'  DT A   8       8.736  20.855   5.034  1.00 36.58           C\nATOM    153  N1   DT A   8       9.823  19.876   4.759  1.00 24.57           N\nATOM    154  C2   DT A   8      11.086  20.316   4.494  1.00 19.41           C\nATOM    155  O2   DT A   8      11.324  21.516   4.389  1.00 32.74           O\nATOM    156  N3   DT A   8      12.094  19.403   4.412  1.00 25.12           N\nATOM    157  C4   DT A   8      11.876  18.060   4.551  1.00 31.35           C\nATOM    158  O4   DT A   8      12.858  17.317   4.503  1.00 28.53           O\nATOM    159  C5   DT A   8      10.569  17.611   4.765  1.00 22.80           C\nATOM    160  C7   DT A   8      10.261  16.140   4.896  1.00 24.98           C\nATOM    161  C6   DT A   8       9.545  18.548   4.904  1.00 20.28           C\nATOM    162  P    DC A   9       5.531  23.071   3.209  1.00 48.97           P\nATOM    163  OP1  DC A   9       4.648  24.244   3.269  1.00 62.33           O\nATOM    164  OP2  DC A   9       5.010  21.905   2.470  1.00 51.53           O\nATOM    165  O5'  DC A   9       6.926  23.547   2.611  1.00 43.99           O\nATOM    166  C5'  DC A   9       7.636  24.627   3.249  1.00 50.86           C\nATOM    167  C4'  DC A   9       8.897  24.853   2.457  1.00 46.66           C\nATOM    168  O4'  DC A   9       9.638  23.627   2.448  1.00 42.69           O\nATOM    169  C3'  DC A   9       8.717  25.240   0.998  1.00 56.96           C\nATOM    170  O3'  DC A   9       9.470  26.414   0.667  1.00 63.54           O\nATOM    171  C2'  DC A   9       9.126  23.965   0.253  1.00 50.41           C\nATOM    172  C1'  DC A   9      10.241  23.483   1.157  1.00 41.08           C\nATOM    173  N1   DC A   9      10.524  22.022   1.015  1.00 37.23           N\nATOM    174  C2   DC A   9      11.814  21.603   0.840  1.00 40.54           C\nATOM    175  O2   DC A   9      12.691  22.447   0.670  1.00 43.89           O\nATOM    176  N3   DC A   9      12.106  20.297   0.873  1.00 32.57           N\nATOM    177  C4   DC A   9      11.141  19.395   1.046  1.00 24.65           C\nATOM    178  N4   DC A   9      11.461  18.075   1.089  1.00 27.84           N\nATOM    179  C5   DC A   9       9.803  19.775   1.177  1.00 17.61           C\nATOM    180  C6   DC A   9       9.499  21.133   1.167  1.00 30.63           C\nATOM    181  P    DG A  10       9.055  27.333  -0.581  1.00 65.48           P\nATOM    182  OP1  DG A  10       9.496  28.717  -0.258  1.00 59.09           O\nATOM    183  OP2  DG A  10       7.632  27.106  -0.947  1.00 45.71           O\nATOM    184  O5'  DG A  10       9.954  26.765  -1.771  1.00 70.30           O\nATOM    185  C5'  DG A  10      11.382  26.940  -1.720  1.00 71.73           C\nATOM    186  C4'  DG A  10      11.972  26.090  -2.802  1.00 58.69           C\nATOM    187  O4'  DG A  10      11.802  24.724  -2.404  1.00 41.03           O\nATOM    188  C3'  DG A  10      11.327  26.178  -4.188  1.00 45.61           C\nATOM    189  O3'  DG A  10      12.311  26.096  -5.214  1.00 52.70           O\nATOM    190  C2'  DG A  10      10.414  24.962  -4.186  1.00 36.02           C\nATOM    191  C1'  DG A  10      11.429  24.028  -3.587  1.00 50.90           C\nATOM    192  N9   DG A  10      10.890  22.713  -3.200  1.00 45.86           N\nATOM    193  C8   DG A  10       9.616  22.315  -2.910  1.00 44.49           C\nATOM    194  N7   DG A  10       9.541  21.009  -2.613  1.00 39.96           N\nATOM    195  C5   DG A  10      10.818  20.588  -2.718  1.00 38.99           C\nATOM    196  C6   DG A  10      11.376  19.292  -2.511  1.00 35.78           C\nATOM    197  O6   DG A  10      10.813  18.252  -2.179  1.00 34.90           O\nATOM    198  N1   DG A  10      12.729  19.299  -2.720  1.00 23.54           N\nATOM    199  C2   DG A  10      13.498  20.365  -3.082  1.00  8.73           C\nATOM    200  N2   DG A  10      14.834  20.169  -3.237  1.00 23.15           N\nATOM    201  N3   DG A  10      12.982  21.573  -3.267  1.00 24.68           N\nATOM    202  C4   DG A  10      11.656  21.601  -3.061  1.00 31.53           C\nATOM    203  P    DC A  11      12.763  27.421  -5.980  1.00 60.62           P\nATOM    204  OP1  DC A  11      12.796  28.572  -5.049  1.00 63.74           O\nATOM    205  OP2  DC A  11      11.886  27.542  -7.164  1.00 52.44           O\nATOM    206  O5'  DC A  11      14.272  27.086  -6.366  1.00 57.57           O\nATOM    207  C5'  DC A  11      15.275  27.108  -5.318  1.00 54.70           C\nATOM    208  C4'  DC A  11      16.222  25.946  -5.510  1.00 72.51           C\nATOM    209  O4'  DC A  11      15.443  24.754  -5.397  1.00 47.18           O\nATOM    210  C3'  DC A  11      16.942  25.827  -6.848  1.00 29.82           C\nATOM    211  O3'  DC A  11      18.340  25.511  -6.701  1.00 43.53           O\nATOM    212  C2'  DC A  11      16.118  24.767  -7.578  1.00 51.34           C\nATOM    213  C1'  DC A  11      15.856  23.836  -6.414  1.00 30.07           C\nATOM    214  N1   DC A  11      14.672  22.975  -6.637  1.00 23.25           N\nATOM    215  C2   DC A  11      14.802  21.628  -6.529  1.00 20.38           C\nATOM    216  O2   DC A  11      15.924  21.178  -6.314  1.00 38.77           O\nATOM    217  N3   DC A  11      13.723  20.842  -6.627  1.00 15.92           N\nATOM    218  C4   DC A  11      12.515  21.373  -6.836  1.00 15.82           C\nATOM    219  N4   DC A  11      11.410  20.574  -6.872  1.00 28.04           N\nATOM    220  C5   DC A  11      12.348  22.744  -6.978  1.00 26.17           C\nATOM    221  C6   DC A  11      13.470  23.558  -6.869  1.00 35.50           C\nATOM    222  P    DG A  12      19.331  25.774  -7.925  1.00 55.98           P\nATOM    223  OP1  DG A  12      20.704  25.976  -7.408  1.00 45.83           O\nATOM    224  OP2  DG A  12      18.763  26.851  -8.758  1.00 44.26           O\nATOM    225  O5'  DG A  12      19.302  24.412  -8.763  1.00 62.63           O\nATOM    226  C5'  DG A  12      20.109  23.284  -8.359  1.00 69.50           C\nATOM    227  C4'  DG A  12      19.748  22.167  -9.299  1.00 39.92           C\nATOM    228  O4'  DG A  12      18.350  21.969  -9.139  1.00 32.00           O\nATOM    229  C3'  DG A  12      19.921  22.404 -10.815  1.00 50.39           C\nATOM    230  O3'  DG A  12      20.985  21.635 -11.401  1.00 64.13           O\nATOM    231  C2'  DG A  12      18.535  22.062 -11.381  1.00 36.18           C\nATOM    232  C1'  DG A  12      17.965  21.200 -10.269  1.00 24.79           C\nATOM    233  N9   DG A  12      16.493  21.220 -10.265  1.00 28.44           N\nATOM    234  C8   DG A  12      15.663  22.289 -10.478  1.00 31.85           C\nATOM    235  N7   DG A  12      14.368  21.958 -10.390  1.00 38.26           N\nATOM    236  C5   DG A  12      14.388  20.640 -10.102  1.00 28.99           C\nATOM    237  C6   DG A  12      13.301  19.742  -9.856  1.00 42.63           C\nATOM    238  O6   DG A  12      12.091  19.967  -9.857  1.00 49.17           O\nATOM    239  N1   DG A  12      13.750  18.466  -9.625  1.00 40.15           N\nATOM    240  C2   DG A  12      15.042  18.043  -9.605  1.00 33.42           C\nATOM    241  N2   DG A  12      15.259  16.717  -9.406  1.00 40.53           N\nATOM    242  N3   DG A  12      16.061  18.885  -9.792  1.00 37.34           N\nATOM    243  C4   DG A  12      15.660  20.156 -10.027  1.00 31.14           C\nATOM    245  O5'  DC B  13       7.458  11.884  -9.070  1.00 66.23           O\nATOM    246  C5'  DC B  13       8.252  10.968  -9.854  1.00 71.49           C\nATOM    247  C4'  DC B  13       9.714  11.141  -9.512  1.00 56.82           C\nATOM    248  O4'  DC B  13      10.144  12.455  -9.908  1.00 57.92           O\nATOM    249  C3'  DC B  13      10.103  10.989  -8.055  1.00 34.34           C\nATOM    250  O3'  DC B  13      11.293  10.221  -7.904  1.00 42.11           O\nATOM    251  C2'  DC B  13      10.254  12.437  -7.607  1.00 29.08           C\nATOM    252  C1'  DC B  13      10.896  13.044  -8.837  1.00 38.40           C\nATOM    253  N1   DC B  13      10.575  14.487  -8.944  1.00 34.33           N\nATOM    254  C2   DC B  13      11.559  15.430  -9.006  1.00 22.98           C\nATOM    255  O2   DC B  13      12.725  15.066  -8.932  1.00 50.83           O\nATOM    256  N3   DC B  13      11.246  16.714  -9.193  1.00 37.14           N\nATOM    257  C4   DC B  13       9.980  17.088  -9.334  1.00 42.60           C\nATOM    258  N4   DC B  13       9.698  18.395  -9.589  1.00 54.91           N\nATOM    259  C5   DC B  13       8.939  16.162  -9.274  1.00 56.67           C\nATOM    260  C6   DC B  13       9.265  14.824  -9.080  1.00 49.21           C\nATOM    261  P    DG B  14      11.602   9.510  -6.502  1.00 60.42           P\nATOM    262  OP1  DG B  14      11.666   8.032  -6.664  1.00 57.44           O\nATOM    263  OP2  DG B  14      10.644  10.010  -5.494  1.00 46.07           O\nATOM    264  O5'  DG B  14      13.051  10.094  -6.177  1.00 50.94           O\nATOM    265  C5'  DG B  14      14.100  10.021  -7.156  1.00 34.84           C\nATOM    266  C4'  DG B  14      15.113  10.992  -6.657  1.00 48.06           C\nATOM    267  O4'  DG B  14      14.556  12.300  -6.755  1.00 37.01           O\nATOM    268  C3'  DG B  14      15.445  10.806  -5.189  1.00 50.58           C\nATOM    269  O3'  DG B  14      16.836  10.560  -5.013  1.00 51.98           O\nATOM    270  C2'  DG B  14      14.937  12.100  -4.529  1.00 40.32           C\nATOM    271  C1'  DG B  14      15.058  13.086  -5.671  1.00 46.69           C\nATOM    272  N9   DG B  14      14.036  14.140  -5.536  1.00 29.17           N\nATOM    273  C8   DG B  14      12.710  13.957  -5.259  1.00 23.48           C\nATOM    274  N7   DG B  14      12.016  15.103  -5.269  1.00 37.54           N\nATOM    275  C5   DG B  14      12.937  16.041  -5.558  1.00 26.27           C\nATOM    276  C6   DG B  14      12.761  17.451  -5.710  1.00 40.82           C\nATOM    277  O6   DG B  14      11.723  18.111  -5.630  1.00 44.39           O\nATOM    278  N1   DG B  14      13.952  18.079  -5.973  1.00 19.52           N\nATOM    279  C2   DG B  14      15.171  17.485  -6.107  1.00 18.48           C\nATOM    280  N2   DG B  14      16.244  18.292  -6.325  1.00 36.58           N\nATOM    281  N3   DG B  14      15.329  16.161  -5.986  1.00 46.96           N\nATOM    282  C4   DG B  14      14.179  15.499  -5.721  1.00 35.70           C\nATOM    283  P    DC B  15      17.478  10.380  -3.569  1.00 46.26           P\nATOM    284  OP1  DC B  15      18.665   9.516  -3.729  1.00 46.07           O\nATOM    285  OP2  DC B  15      16.427   9.940  -2.633  1.00 40.43           O\nATOM    286  O5'  DC B  15      17.957  11.865  -3.208  1.00 40.97           O\nATOM    287  C5'  DC B  15      18.963  12.531  -3.996  1.00 28.78           C\nATOM    288  C4'  DC B  15      18.936  13.958  -3.536  1.00 32.84           C\nATOM    289  O4'  DC B  15      17.592  14.409  -3.622  1.00 37.24           O\nATOM    290  C3'  DC B  15      19.253  14.139  -2.066  1.00 43.98           C\nATOM    291  O3'  DC B  15      20.659  14.219  -1.858  1.00 40.90           O\nATOM    292  C2'  DC B  15      18.520  15.417  -1.728  1.00 36.26           C\nATOM    293  C1'  DC B  15      17.545  15.602  -2.872  1.00 20.54           C\nATOM    294  N1   DC B  15      16.145  15.696  -2.428  1.00 23.10           N\nATOM    295  C2   DC B  15      15.507  16.886  -2.558  1.00 32.12           C\nATOM    296  O2   DC B  15      16.162  17.846  -2.957  1.00 30.04           O\nATOM    297  N3   DC B  15      14.209  16.983  -2.264  1.00 32.94           N\nATOM    298  C4   DC B  15      13.536  15.919  -1.825  1.00 16.43           C\nATOM    299  N4   DC B  15      12.205  16.017  -1.553  1.00 34.91           N\nATOM    300  C5   DC B  15      14.164  14.689  -1.652  1.00 22.75           C\nATOM    301  C6   DC B  15      15.509  14.584  -1.979  1.00 26.42           C\nATOM    302  P    DG B  16      21.304  14.529  -0.436  1.00 42.39           P\nATOM    303  OP1  DG B  16      22.696  14.087  -0.524  1.00 60.41           O\nATOM    304  OP2  DG B  16      20.488  13.954   0.650  1.00 51.09           O\nATOM    305  O5'  DG B  16      21.306  16.117  -0.363  1.00 45.08           O\nATOM    306  C5'  DG B  16      22.177  16.876  -1.212  1.00 33.20           C\nATOM    307  C4'  DG B  16      21.739  18.292  -1.021  1.00 24.95           C\nATOM    308  O4'  DG B  16      20.305  18.225  -1.048  1.00 32.83           O\nATOM    309  C3'  DG B  16      22.101  18.959   0.293  1.00 41.12           C\nATOM    310  O3'  DG B  16      22.592  20.293   0.097  1.00 53.45           O\nATOM    311  C2'  DG B  16      20.820  18.829   1.121  1.00 28.93           C\nATOM    312  C1'  DG B  16      19.765  18.985   0.046  1.00 37.44           C\nATOM    313  N9   DG B  16      18.513  18.299   0.468  1.00 17.75           N\nATOM    314  C8   DG B  16      18.363  17.062   1.039  1.00 17.96           C\nATOM    315  N7   DG B  16      17.080  16.744   1.281  1.00 24.14           N\nATOM    316  C5   DG B  16      16.400  17.832   0.868  1.00  9.96           C\nATOM    317  C6   DG B  16      14.996  18.090   0.882  1.00 18.10           C\nATOM    318  O6   DG B  16      14.082  17.378   1.280  1.00 31.13           O\nATOM    319  N1   DG B  16      14.712  19.349   0.418  1.00 17.72           N\nATOM    320  C2   DG B  16      15.606  20.268  -0.027  1.00 16.23           C\nATOM    321  N2   DG B  16      15.134  21.493  -0.382  1.00 33.42           N\nATOM    322  N3   DG B  16      16.912  20.017  -0.072  1.00 26.37           N\nATOM    323  C4   DG B  16      17.236  18.794   0.384  1.00 31.72           C\nATOM    324  P    DA B  17      22.904  21.238   1.339  1.00 46.87           P\nATOM    325  OP1  DA B  17      23.994  22.183   1.025  1.00 47.75           O\nATOM    326  OP2  DA B  17      23.104  20.390   2.538  1.00 46.81           O\nATOM    327  O5'  DA B  17      21.577  22.107   1.390  1.00 39.51           O\nATOM    328  C5'  DA B  17      21.216  22.833   0.200  1.00 30.37           C\nATOM    329  C4'  DA B  17      20.101  23.788   0.484  1.00 35.43           C\nATOM    330  O4'  DA B  17      18.913  23.054   0.816  1.00 43.05           O\nATOM    331  C3'  DA B  17      20.347  24.743   1.633  1.00 44.50           C\nATOM    332  O3'  DA B  17      19.732  26.010   1.411  1.00 78.59           O\nATOM    333  C2'  DA B  17      19.752  23.945   2.791  1.00 44.42           C\nATOM    334  C1'  DA B  17      18.497  23.393   2.145  1.00 42.55           C\nATOM    335  N9   DA B  17      18.079  22.095   2.758  1.00 34.56           N\nATOM    336  C8   DA B  17      18.847  21.020   3.133  1.00 20.07           C\nATOM    337  N7   DA B  17      18.114  19.984   3.584  1.00 27.60           N\nATOM    338  C5   DA B  17      16.842  20.424   3.488  1.00 18.80           C\nATOM    339  C6   DA B  17      15.577  19.817   3.786  1.00 32.58           C\nATOM    340  N6   DA B  17      15.448  18.537   4.242  1.00 29.54           N\nATOM    341  N1   DA B  17      14.482  20.557   3.593  1.00 35.01           N\nATOM    342  C2   DA B  17      14.597  21.801   3.118  1.00 36.47           C\nATOM    343  N3   DA B  17      15.700  22.472   2.783  1.00 38.96           N\nATOM    344  C4   DA B  17      16.791  21.706   3.002  1.00 28.24           C\nATOM    345  P    DA B  18      19.803  27.141   2.526  1.00 46.11           P\nATOM    346  OP1  DA B  18      19.796  28.478   1.888  1.00 49.20           O\nATOM    347  OP2  DA B  18      20.953  26.858   3.426  1.00 43.48           O\nATOM    348  O5'  DA B  18      18.396  26.939   3.241  1.00 40.83           O\nATOM    349  C5'  DA B  18      17.203  27.028   2.452  1.00 40.72           C\nATOM    350  C4'  DA B  18      16.035  26.958   3.388  1.00 66.52           C\nATOM    351  O4'  DA B  18      15.856  25.612   3.850  1.00 44.25           O\nATOM    352  C3'  DA B  18      16.101  27.861   4.615  1.00 63.34           C\nATOM    353  O3'  DA B  18      14.890  28.608   4.757  1.00 55.65           O\nATOM    354  C2'  DA B  18      16.368  26.844   5.724  1.00 34.49           C\nATOM    355  C1'  DA B  18      15.561  25.655   5.243  1.00 29.45           C\nATOM    356  N9   DA B  18      16.104  24.373   5.755  1.00 20.03           N\nATOM    357  C8   DA B  18      17.411  23.967   5.830  1.00 16.51           C\nATOM    358  N7   DA B  18      17.539  22.706   6.276  1.00 20.58           N\nATOM    359  C5   DA B  18      16.266  22.309   6.480  1.00 21.66           C\nATOM    360  C6   DA B  18      15.715  21.073   6.933  1.00 17.93           C\nATOM    361  N6   DA B  18      16.483  19.994   7.243  1.00 20.37           N\nATOM    362  N1   DA B  18      14.389  20.994   7.036  1.00 20.81           N\nATOM    363  C2   DA B  18      13.636  22.041   6.708  1.00 26.77           C\nATOM    364  N3   DA B  18      14.019  23.234   6.265  1.00 26.83           N\nATOM    365  C4   DA B  18      15.367  23.291   6.174  1.00 27.48           C\nATOM    366  P    DT B  19      14.604  29.545   6.020  1.00 48.40           P\nATOM    367  OP1  DT B  19      13.792  30.696   5.582  1.00 50.18           O\nATOM    368  OP2  DT B  19      15.852  29.836   6.749  1.00 44.42           O\nATOM    369  O5'  DT B  19      13.633  28.628   6.885  1.00 53.86           O\nATOM    370  C5'  DT B  19      12.398  28.171   6.303  1.00 55.04           C\nATOM    371  C4'  DT B  19      11.809  27.217   7.302  1.00 44.86           C\nATOM    372  O4'  DT B  19      12.767  26.184   7.534  1.00 48.52           O\nATOM    373  C3'  DT B  19      11.515  27.822   8.669  1.00 41.77           C\nATOM    374  O3'  DT B  19      10.103  27.952   8.891  1.00 57.02           O\nATOM    375  C2'  DT B  19      12.267  26.906   9.630  1.00 39.28           C\nATOM    376  C1'  DT B  19      12.426  25.645   8.799  1.00 27.68           C\nATOM    377  N1   DT B  19      13.609  24.850   9.205  1.00 21.67           N\nATOM    378  C2   DT B  19      13.442  23.575   9.656  1.00 31.71           C\nATOM    379  O2   DT B  19      12.311  23.101   9.802  1.00 36.00           O\nATOM    380  N3   DT B  19      14.551  22.825   9.913  1.00 24.66           N\nATOM    381  C4   DT B  19      15.815  23.321   9.777  1.00 40.64           C\nATOM    382  O4   DT B  19      16.755  22.570  10.029  1.00 31.47           O\nATOM    383  C5   DT B  19      15.972  24.647   9.362  1.00 31.79           C\nATOM    384  C7   DT B  19      17.345  25.239   9.234  1.00 30.05           C\nATOM    385  C6   DT B  19      14.844  25.405   9.048  1.00 14.35           C\nATOM    386  P    DT B  20       9.513  28.533  10.260  1.00 48.24           P\nATOM    387  OP1  DT B  20       8.145  29.007   9.998  1.00 41.28           O\nATOM    388  OP2  DT B  20      10.455  29.513  10.841  1.00 53.39           O\nATOM    389  O5'  DT B  20       9.395  27.223  11.153  1.00 36.57           O\nATOM    390  C5'  DT B  20       8.576  26.148  10.664  1.00 50.41           C\nATOM    391  C4'  DT B  20       8.655  25.060  11.678  1.00 32.08           C\nATOM    392  O4'  DT B  20      10.003  24.615  11.764  1.00 48.38           O\nATOM    393  C3'  DT B  20       8.272  25.471  13.087  1.00 29.99           C\nATOM    394  O3'  DT B  20       7.199  24.657  13.553  1.00 45.14           O\nATOM    395  C2'  DT B  20       9.586  25.307  13.860  1.00 32.42           C\nATOM    396  C1'  DT B  20      10.190  24.148  13.089  1.00 39.56           C\nATOM    397  N1   DT B  20      11.660  24.070  13.205  1.00 20.36           N\nATOM    398  C2   DT B  20      12.257  22.880  13.486  1.00 27.55           C\nATOM    399  O2   DT B  20      11.583  21.866  13.691  1.00 38.33           O\nATOM    400  N3   DT B  20      13.620  22.829  13.497  1.00 29.60           N\nATOM    401  C4   DT B  20      14.402  23.914  13.225  1.00 30.11           C\nATOM    402  O4   DT B  20      15.625  23.764  13.252  1.00 32.92           O\nATOM    403  C5   DT B  20      13.774  25.126  12.933  1.00 24.11           C\nATOM    404  C7   DT B  20      14.563  26.358  12.612  1.00 23.96           C\nATOM    405  C6   DT B  20      12.385  25.187  12.926  1.00 19.78           C\nATOM    406  P    DC B  21       6.594  24.823  15.016  1.00 54.73           P\nATOM    407  OP1  DC B  21       5.169  24.424  14.987  1.00 53.98           O\nATOM    408  OP2  DC B  21       6.870  26.189  15.511  1.00 65.53           O\nATOM    409  O5'  DC B  21       7.409  23.731  15.839  1.00 50.67           O\nATOM    410  C5'  DC B  21       7.331  22.352  15.433  1.00 60.86           C\nATOM    411  C4'  DC B  21       8.100  21.598  16.461  1.00 40.86           C\nATOM    412  O4'  DC B  21       9.478  21.902  16.263  1.00 36.88           O\nATOM    413  C3'  DC B  21       7.766  22.045  17.879  1.00 53.80           C\nATOM    414  O3'  DC B  21       7.036  21.041  18.611  1.00 79.04           O\nATOM    415  C2'  DC B  21       9.123  22.414  18.469  1.00 48.43           C\nATOM    416  C1'  DC B  21      10.107  21.743  17.523  1.00 36.51           C\nATOM    417  N1   DC B  21      11.328  22.556  17.331  1.00 24.72           N\nATOM    418  C2   DC B  21      12.534  21.939  17.329  1.00 30.96           C\nATOM    419  O2   DC B  21      12.560  20.731  17.579  1.00 34.53           O\nATOM    420  N3   DC B  21      13.639  22.639  17.035  1.00 31.69           N\nATOM    421  C4   DC B  21      13.560  23.938  16.739  1.00 21.53           C\nATOM    422  N4   DC B  21      14.685  24.628  16.404  1.00 23.72           N\nATOM    423  C5   DC B  21      12.338  24.609  16.736  1.00 30.74           C\nATOM    424  C6   DC B  21      11.193  23.878  17.035  1.00 27.58           C\nATOM    425  P    DG B  22       6.509  21.324  20.099  1.00 56.50           P\nATOM    426  OP1  DG B  22       5.387  20.397  20.396  1.00 50.81           O\nATOM    427  OP2  DG B  22       6.235  22.774  20.306  1.00 53.84           O\nATOM    428  O5'  DG B  22       7.767  20.924  20.993  1.00 66.30           O\nATOM    429  C5'  DG B  22       8.216  19.559  21.073  1.00 73.42           C\nATOM    430  C4'  DG B  22       9.422  19.557  21.977  1.00 42.96           C\nATOM    431  O4'  DG B  22      10.493  20.260  21.319  1.00 52.87           O\nATOM    432  C3'  DG B  22       9.267  20.267  23.325  1.00 38.51           C\nATOM    433  O3'  DG B  22      10.088  19.657  24.293  1.00 60.28           O\nATOM    434  C2'  DG B  22       9.751  21.670  22.990  1.00 22.00           C\nATOM    435  C1'  DG B  22      10.988  21.226  22.256  1.00 24.85           C\nATOM    436  N9   DG B  22      11.599  22.357  21.543  1.00 25.91           N\nATOM    437  C8   DG B  22      11.037  23.545  21.159  1.00 23.91           C\nATOM    438  N7   DG B  22      11.921  24.362  20.566  1.00 39.18           N\nATOM    439  C5   DG B  22      13.072  23.653  20.580  1.00 25.66           C\nATOM    440  C6   DG B  22      14.370  24.003  20.102  1.00 28.34           C\nATOM    441  O6   DG B  22      14.747  25.057  19.585  1.00 31.85           O\nATOM    442  N1   DG B  22      15.268  22.983  20.308  1.00 25.22           N\nATOM    443  C2   DG B  22      15.023  21.776  20.891  1.00 11.07           C\nATOM    444  N2   DG B  22      16.066  20.914  21.038  1.00 25.92           N\nATOM    445  N3   DG B  22      13.815  21.452  21.350  1.00 19.05           N\nATOM    446  C4   DG B  22      12.902  22.429  21.151  1.00 23.69           C\nATOM    447  P    DC B  23       9.477  18.627  25.340  1.00 55.93           P\nATOM    448  OP1  DC B  23       8.767  17.534  24.627  1.00 45.14           O\nATOM    449  OP2  DC B  23       8.670  19.409  26.312  1.00 41.61           O\nATOM    450  O5'  DC B  23      10.807  18.067  26.034  1.00 59.70           O\nATOM    451  C5'  DC B  23      11.688  17.170  25.310  1.00 63.13           C\nATOM    452  C4'  DC B  23      13.115  17.573  25.593  1.00 27.86           C\nATOM    453  O4'  DC B  23      13.284  18.804  24.893  1.00 50.51           O\nATOM    454  C3'  DC B  23      13.441  17.879  27.059  1.00 46.45           C\nATOM    455  O3'  DC B  23      14.341  16.938  27.677  1.00 57.21           O\nATOM    456  C2'  DC B  23      13.928  19.322  27.025  1.00 68.01           C\nATOM    457  C1'  DC B  23      14.312  19.508  25.568  1.00 32.05           C\nATOM    458  N1   DC B  23      14.144  20.932  25.170  1.00 23.28           N\nATOM    459  C2   DC B  23      15.199  21.595  24.630  1.00 20.62           C\nATOM    460  O2   DC B  23      16.257  20.984  24.504  1.00 29.62           O\nATOM    461  N3   DC B  23      15.067  22.877  24.257  1.00 39.00           N\nATOM    462  C4   DC B  23      13.898  23.510  24.404  1.00 30.44           C\nATOM    463  N4   DC B  23      13.771  24.813  24.018  1.00 34.66           N\nATOM    464  C5   DC B  23      12.795  22.866  24.967  1.00 27.74           C\nATOM    465  C6   DC B  23      12.935  21.540  25.359  1.00 24.58           C\nATOM    466  P    DG B  24      14.658  17.064  29.247  1.00 53.70           P\nATOM    467  OP1  DG B  24      14.863  15.717  29.825  1.00 61.79           O\nATOM    468  OP2  DG B  24      13.633  17.912  29.920  1.00 36.06           O\nATOM    469  O5'  DG B  24      16.033  17.880  29.284  1.00 34.06           O\nATOM    470  C5'  DG B  24      17.243  17.320  28.742  1.00 46.57           C\nATOM    471  C4'  DG B  24      18.208  18.464  28.758  1.00 50.89           C\nATOM    472  O4'  DG B  24      17.716  19.428  27.829  1.00 32.02           O\nATOM    473  C3'  DG B  24      18.230  19.236  30.058  1.00 30.38           C\nATOM    474  O3'  DG B  24      18.978  18.583  31.084  1.00 61.06           O\nATOM    475  C2'  DG B  24      18.885  20.519  29.578  1.00 53.33           C\nATOM    476  C1'  DG B  24      18.276  20.693  28.188  1.00 35.03           C\nATOM    477  N9   DG B  24      17.164  21.659  28.139  1.00 30.25           N\nATOM    478  C8   DG B  24      15.874  21.536  28.580  1.00 30.86           C\nATOM    479  N7   DG B  24      15.129  22.614  28.308  1.00 44.08           N\nATOM    480  C5   DG B  24      15.990  23.436  27.673  1.00 16.87           C\nATOM    481  C6   DG B  24      15.765  24.729  27.117  1.00 19.36           C\nATOM    482  O6   DG B  24      14.719  25.373  27.067  1.00 33.30           O\nATOM    483  N1   DG B  24      16.926  25.257  26.604  1.00 15.78           N\nATOM    484  C2   DG B  24      18.157  24.666  26.579  1.00 11.92           C\nATOM    485  N2   DG B  24      19.208  25.386  26.096  1.00 29.76           N\nATOM    486  N3   DG B  24      18.350  23.438  27.053  1.00 21.95           N\nATOM    487  C4   DG B  24      17.231  22.893  27.570  1.00 13.89           C"},"pep":{"pdbId":"8F7Q","chain":"P","zh":"内啡肽","en":"beta-Endorphin","cid":16132316,"formula":"C158H251N39O46S","fullSeq":"YGGFMTSEKSQTPLVTLFKNAIIKNAYKKGE","method":"冷冻电镜，分辨率 3.2 Å","pdb":"ATOM   2314  N   TYR P   1     135.313 125.929 138.165  1.00 16.67           N\nATOM   2315  CA  TYR P   1     134.153 125.699 139.019  1.00 16.67           C\nATOM   2316  C   TYR P   1     134.386 126.164 140.453  1.00 16.67           C\nATOM   2317  O   TYR P   1     133.499 126.753 141.073  1.00 16.67           O\nATOM   2318  CB  TYR P   1     133.770 124.217 139.009  1.00 16.67           C\nATOM   2319  CG  TYR P   1     132.655 123.875 139.971  1.00 16.67           C\nATOM   2320  CD1 TYR P   1     131.354 124.296 139.733  1.00 16.67           C\nATOM   2321  CD2 TYR P   1     132.902 123.117 141.112  1.00 16.67           C\nATOM   2322  CE1 TYR P   1     130.332 123.991 140.612  1.00 16.67           C\nATOM   2323  CE2 TYR P   1     131.884 122.800 141.996  1.00 16.67           C\nATOM   2324  CZ  TYR P   1     130.601 123.239 141.738  1.00 16.67           C\nATOM   2325  OH  TYR P   1     129.585 122.926 142.612  1.00 16.67           O\nATOM   2326  N   GLY P   2     135.577 125.901 140.975  1.00 22.77           N\nATOM   2327  CA  GLY P   2     135.903 126.257 142.338  1.00 22.77           C\nATOM   2328  C   GLY P   2     136.595 127.588 142.521  1.00 22.77           C\nATOM   2329  O   GLY P   2     137.030 127.889 143.637  1.00 22.77           O\nATOM   2330  N   GLY P   3     136.739 128.381 141.457  1.00 26.77           N\nATOM   2331  CA  GLY P   3     137.417 129.663 141.580  1.00 26.77           C\nATOM   2332  C   GLY P   3     136.665 130.642 142.463  1.00 26.77           C\nATOM   2333  O   GLY P   3     137.272 131.432 143.191  1.00 26.77           O\nATOM   2334  N   PHE P   4     135.338 130.598 142.411  1.00 27.14           N\nATOM   2335  CA  PHE P   4     134.476 131.538 143.108  1.00 27.14           C\nATOM   2336  C   PHE P   4     133.991 131.026 144.458  1.00 27.14           C\nATOM   2337  O   PHE P   4     133.164 131.687 145.094  1.00 27.14           O\nATOM   2338  CB  PHE P   4     133.294 131.877 142.203  1.00 27.14           C\nATOM   2339  CG  PHE P   4     133.687 132.666 140.991  1.00 27.14           C\nATOM   2340  CD1 PHE P   4     134.769 133.534 141.036  1.00 27.14           C\nATOM   2341  CD2 PHE P   4     133.046 132.467 139.782  1.00 27.14           C\nATOM   2342  CE1 PHE P   4     135.150 134.249 139.919  1.00 27.14           C\nATOM   2343  CE2 PHE P   4     133.421 133.178 138.658  1.00 27.14           C\nATOM   2344  CZ  PHE P   4     134.477 134.068 138.728  1.00 27.14           C\nATOM   2345  N   MET P   5     134.462 129.857 144.890  1.00 33.83           N\nATOM   2346  CA  MET P   5     134.188 129.376 146.239  1.00 33.83           C\nATOM   2347  C   MET P   5     134.846 130.288 147.268  1.00 33.83           C\nATOM   2348  O   MET P   5     135.962 130.774 147.061  1.00 33.83           O\nATOM   2349  CB  MET P   5     134.690 127.942 146.405  1.00 33.83           C\nATOM   2350  CG  MET P   5     133.960 126.919 145.548  1.00 33.83           C\nATOM   2351  SD  MET P   5     132.220 126.745 145.984  1.00 33.83           S\nATOM   2352  CE  MET P   5     131.652 125.666 144.672  1.00 33.83           C\nATOM   2353  N   THR P   6     134.132 130.545 148.367  1.00 55.93           N\nATOM   2354  CA  THR P   6     134.624 131.433 149.417  1.00 55.93           C\nATOM   2355  C   THR P   6     135.871 130.877 150.109  1.00 55.93           C\nATOM   2356  O   THR P   6     135.822 129.892 150.854  1.00 55.93           O\nATOM   2357  CB  THR P   6     133.492 131.753 150.413  1.00 55.93           C\nATOM   2358  OG1 THR P   6     134.012 132.469 151.543  1.00 55.93           O\nATOM   2359  CG2 THR P   6     132.689 130.508 150.845  1.00 55.93           C\nATOM   2360  N   SER P   7     137.012 131.499 149.821  1.00 68.17           N\nATOM   2361  CA  SER P   7     138.300 131.106 150.383  1.00 68.17           C\nATOM   2362  C   SER P   7     139.121 132.362 150.621  1.00 68.17           C\nATOM   2363  O   SER P   7     139.408 133.096 149.670  1.00 68.17           O\nATOM   2364  CB  SER P   7     139.042 130.144 149.451  1.00 68.17           C\nATOM   2365  OG  SER P   7     139.401 130.784 148.239  1.00 68.17           O\nATOM   2366  N   GLU P   8     139.454 132.629 151.887  1.00 84.34           N\nATOM   2367  CA  GLU P   8     140.297 133.762 152.257  1.00 84.34           C\nATOM   2368  C   GLU P   8     141.676 133.654 151.616  1.00 84.34           C\nATOM   2369  O   GLU P   8     142.459 132.761 151.957  1.00 84.34           O\nATOM   2370  CB  GLU P   8     140.428 133.852 153.778  1.00 84.34           C\nATOM   2371  CG  GLU P   8     139.108 134.062 154.494  1.00 84.34           C\nATOM   2372  CD  GLU P   8     138.470 135.396 154.170  1.00 84.34           C\nATOM   2373  OE1 GLU P   8     139.204 136.391 153.988  1.00 84.34           O\nATOM   2374  OE2 GLU P   8     137.227 135.441 154.081  1.00 84.34           O\nATOM   2375  N   LYS P   9     141.980 134.560 150.690  1.00 78.53           N\nATOM   2376  CA  LYS P   9     143.227 134.534 149.938  1.00 78.53           C\nATOM   2377  C   LYS P   9     144.020 135.814 150.184  1.00 78.53           C\nATOM   2378  O   LYS P   9     143.468 136.920 150.141  1.00 78.53           O\nATOM   2379  CB  LYS P   9     142.974 134.292 148.429  1.00 78.53           C\nATOM   2380  CG  LYS P   9     142.312 135.408 147.589  1.00 78.53           C\nATOM   2381  CD  LYS P   9     140.794 135.470 147.751  1.00 78.53           C\nATOM   2382  CE  LYS P   9     140.152 136.376 146.713  1.00 78.53           C\nATOM   2383  NZ  LYS P   9     138.693 136.548 146.955  1.00 78.53           N\nATOM   2384  N   SER P  10     145.292 135.649 150.531  1.00101.99           N\nATOM   2385  CA  SER P  10     146.198 136.767 150.731  1.00101.99           C\nATOM   2386  C   SER P  10     146.736 137.258 149.389  1.00101.99           C\nATOM   2387  O   SER P  10     146.664 136.565 148.370  1.00101.99           O\nATOM   2388  CB  SER P  10     147.354 136.369 151.649  1.00101.99           C\nATOM   2389  OG  SER P  10     148.259 137.445 151.828  1.00101.99           O\nATOM   2390  N   GLN P  11     147.278 138.473 149.395  1.00105.72           N\nATOM   2391  CA  GLN P  11     147.854 139.038 148.184  1.00105.72           C\nATOM   2392  C   GLN P  11     149.230 138.434 147.931  1.00105.72           C\nATOM   2393  O   GLN P  11     149.991 138.172 148.867  1.00105.72           O\nATOM   2394  CB  GLN P  11     147.956 140.559 148.293  1.00105.72           C\nATOM   2395  CG  GLN P  11     146.615 141.272 148.327  1.00105.72           C\nATOM   2396  CD  GLN P  11     146.759 142.777 148.435  1.00105.72           C\nATOM   2397  OE1 GLN P  11     147.867 143.299 148.551  1.00105.72           O\nATOM   2398  NE2 GLN P  11     145.635 143.483 148.398  1.00105.72           N\nATOM   2399  N   THR P  12     149.547 138.213 146.647  1.00100.01           N\nATOM   2400  CA  THR P  12     150.818 137.605 146.288  1.00100.01           C\nATOM   2401  C   THR P  12     151.903 138.668 146.116  1.00100.01           C\nATOM   2402  O   THR P  12     151.599 139.830 145.826  1.00100.01           O\nATOM   2403  CB  THR P  12     150.672 136.803 144.993  1.00100.01           C\nATOM   2404  OG1 THR P  12     150.291 137.678 143.926  1.00100.01           O\nATOM   2405  CG2 THR P  12     149.615 135.720 145.155  1.00100.01           C\nATOM   2406  N   PRO P  13     153.176 138.297 146.318  1.00 99.30           N\nATOM   2407  CA  PRO P  13     154.268 139.251 146.048  1.00 99.30           C\nATOM   2408  C   PRO P  13     154.409 139.634 144.583  1.00 99.30           C\nATOM   2409  O   PRO P  13     154.970 140.700 144.296  1.00 99.30           O\nATOM   2410  CB  PRO P  13     155.513 138.512 146.558  1.00 99.30           C\nATOM   2411  CG  PRO P  13     154.993 137.568 147.580  1.00 99.30           C\nATOM   2412  CD  PRO P  13     153.658 137.121 147.065  1.00 99.30           C\nATOM   2413  N   LEU P  14     153.978 138.770 143.655  1.00 98.84           N\nATOM   2414  CA  LEU P  14     154.080 139.065 142.226  1.00 98.84           C\nATOM   2415  C   LEU P  14     153.254 140.290 141.839  1.00 98.84           C\nATOM   2416  O   LEU P  14     153.670 141.082 140.985  1.00 98.84           O\nATOM   2417  CB  LEU P  14     153.645 137.843 141.415  1.00 98.84           C\nATOM   2418  CG  LEU P  14     153.767 137.925 139.892  1.00 98.84           C\nATOM   2419  CD1 LEU P  14     155.219 138.106 139.478  1.00 98.84           C\nATOM   2420  CD2 LEU P  14     153.171 136.688 139.239  1.00 98.84           C\nATOM   2421  N   VAL P  15     152.088 140.467 142.466  1.00 94.02           N\nATOM   2422  CA  VAL P  15     151.268 141.652 142.218  1.00 94.02           C\nATOM   2423  C   VAL P  15     151.958 142.904 142.755  1.00 94.02           C\nATOM   2424  O   VAL P  15     151.898 143.975 142.137  1.00 94.02           O\nATOM   2425  CB  VAL P  15     149.865 141.447 142.822  1.00 94.02           C\nATOM   2426  CG1 VAL P  15     148.990 142.688 142.670  1.00 94.02           C\nATOM   2427  CG2 VAL P  15     149.197 140.264 142.159  1.00 94.02           C\nATOM   2428  N   THR P  16     152.642 142.782 143.898  1.00 96.06           N\nATOM   2429  CA  THR P  16     153.433 143.889 144.435  1.00 96.06           C\nATOM   2430  C   THR P  16     154.584 144.254 143.498  1.00 96.06           C\nATOM   2431  O   THR P  16     154.867 145.440 143.282  1.00 96.06           O\nATOM   2432  CB  THR P  16     153.955 143.522 145.827  1.00 96.06           C\nATOM   2433  OG1 THR P  16     152.850 143.190 146.677  1.00 96.06           O\nATOM   2434  CG2 THR P  16     154.721 144.681 146.454  1.00 96.06           C\nATOM   2435  N   LEU P  17     155.246 143.243 142.926  1.00 98.26           N\nATOM   2436  CA  LEU P  17     156.301 143.481 141.941  1.00 98.26           C\nATOM   2437  C   LEU P  17     155.752 144.135 140.675  1.00 98.26           C\nATOM   2438  O   LEU P  17     156.423 144.974 140.061  1.00 98.26           O\nATOM   2439  CB  LEU P  17     157.003 142.164 141.606  1.00 98.26           C\nATOM   2440  CG  LEU P  17     158.194 142.211 140.645  1.00 98.26           C\nATOM   2441  CD1 LEU P  17     159.326 143.040 141.231  1.00 98.26           C\nATOM   2442  CD2 LEU P  17     158.669 140.805 140.312  1.00 98.26           C\nATOM   2443  N   PHE P  18     154.543 143.742 140.260  1.00 96.92           N\nATOM   2444  CA  PHE P  18     153.890 144.371 139.112  1.00 96.92           C\nATOM   2445  C   PHE P  18     153.570 145.837 139.387  1.00 96.92           C\nATOM   2446  O   PHE P  18     153.772 146.700 138.523  1.00 96.92           O\nATOM   2447  CB  PHE P  18     152.617 143.605 138.744  1.00 96.92           C\nATOM   2448  CG  PHE P  18     152.868 142.284 138.064  1.00 96.92           C\nATOM   2449  CD1 PHE P  18     154.106 141.990 137.509  1.00 96.92           C\nATOM   2450  CD2 PHE P  18     151.856 141.338 137.974  1.00 96.92           C\nATOM   2451  CE1 PHE P  18     154.331 140.776 136.880  1.00 96.92           C\nATOM   2452  CE2 PHE P  18     152.074 140.123 137.347  1.00 96.92           C\nATOM   2453  CZ  PHE P  18     153.313 139.842 136.800  1.00 96.92           C\nATOM   2454  N   LYS P  19     153.021 146.125 140.573  1.00 95.24           N\nATOM   2455  CA  LYS P  19     152.714 147.501 140.963  1.00 95.24           C\nATOM   2456  C   LYS P  19     153.974 148.354 141.059  1.00 95.24           C\nATOM   2457  O   LYS P  19     153.952 149.543 140.715  1.00 95.24           O\nATOM   2458  CB  LYS P  19     151.959 147.516 142.292  1.00 95.24           C\nATOM   2459  CG  LYS P  19     150.538 146.981 142.216  1.00 95.24           C\nATOM   2460  CD  LYS P  19     149.857 147.043 143.574  1.00 95.24           C\nATOM   2461  CE  LYS P  19     148.447 146.481 143.515  1.00 95.24           C\nATOM   2462  NZ  LYS P  19     147.779 146.521 144.845  1.00 95.24           N\nATOM   2463  N   ASN P  20     155.067 147.777 141.570  1.00 97.38           N\nATOM   2464  CA  ASN P  20     156.350 148.478 141.603  1.00 97.38           C\nATOM   2465  C   ASN P  20     156.852 148.785 140.195  1.00 97.38           C\nATOM   2466  O   ASN P  20     157.207 149.927 139.884  1.00 97.38           O\nATOM   2467  CB  ASN P  20     157.380 147.652 142.374  1.00 97.38           C\nATOM   2468  CG  ASN P  20     157.099 147.613 143.863  1.00 97.38           C\nATOM   2469  OD1 ASN P  20     156.740 148.625 144.465  1.00 97.38           O\nATOM   2470  ND2 ASN P  20     157.262 146.441 144.466  1.00 97.38           N\nATOM   2471  N   ALA P  21     156.887 147.775 139.332  1.00 95.21           N\nATOM   2472  CA  ALA P  21     157.344 147.957 137.959  1.00 95.21           C\nATOM   2473  C   ALA P  21     156.180 148.303 137.037  1.00 95.21           C\nATOM   2474  O   ALA P  21     155.275 149.047 137.416  1.00 95.21           O\nATOM   2475  CB  ALA P  21     158.056 146.706 137.467  1.00 95.21           C"}};
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = (id) => document.getElementById(id);
+
+/* ---------------- parsing ---------------- */
+function parseSDF(t) {
+  const L = t.split('\n');
+  const na = +L[3].slice(0, 3), nb = +L[3].slice(3, 6);
+  const atoms = [], bonds = [];
+  for (let i = 0; i < na; i++) {
+    const l = L[4 + i];
+    atoms.push({ x: +l.slice(0, 10), y: +l.slice(10, 20), z: +l.slice(20, 30), el: l.slice(31, 34).trim() });
+  }
+  for (let i = 0; i < nb; i++) {
+    const l = L[4 + na + i];
+    bonds.push({ a: +l.slice(0, 3) - 1, b: +l.slice(3, 6) - 1, o: +l.slice(6, 9) });
+  }
+  return { atoms, bonds };
+}
+const COV = { H: 0.31, C: 0.76, N: 0.71, O: 0.66, P: 1.07, S: 1.05 };
+function parsePDB(t) {
+  const atoms = [];
+  for (const l of t.split('\n')) {
+    if (!l.startsWith('ATOM')) continue;
+    atoms.push({
+      name: l.slice(12, 16).trim(), res: l.slice(17, 20).trim(), chain: l[21], seq: +l.slice(22, 26),
+      x: +l.slice(30, 38), y: +l.slice(38, 46), z: +l.slice(46, 54),
+      el: (l.slice(76, 78).trim() || l.slice(12, 14).trim()).replace(/[^A-Za-z]/g, ''),
+    });
+  }
+  const bonds = [];
+  for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++) {
+    const a = atoms[i], b = atoms[j];
+    const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    if (d < (COV[a.el] || 0.8) + (COV[b.el] || 0.8) + 0.4) bonds.push({ a: i, b: j, o: 1 });
+  }
+  return { atoms, bonds };
+}
+
+/* Center at centroid and rotate (proper rotation, never a mirror) so the long axis is X. */
+function align(atoms) {
+  const n = atoms.length; let cx = 0, cy = 0, cz = 0;
+  for (const a of atoms) { cx += a.x; cy += a.y; cz += a.z; }
+  cx /= n; cy /= n; cz /= n;
+  const P = atoms.map((a) => [a.x - cx, a.y - cy, a.z - cz]);
+  const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of P) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i][j] += p[i] * p[j];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const power = (orth) => {
+    let v = [0.31, 0.73, 0.61];
+    for (let k = 0; k < 200; k++) {
+      let w = [0, 1, 2].map((i) => C[i][0] * v[0] + C[i][1] * v[1] + C[i][2] * v[2]);
+      if (orth) { const d = dot(w, orth); w = w.map((x, i) => x - d * orth[i]); }
+      const L = Math.hypot(...w) || 1; v = w.map((x) => x / L);
+    }
+    return v;
+  };
+  const e1 = power(null), e2 = power(e1);
+  const e3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+  return P.map((p) => new THREE.Vector3(dot(p, e1), dot(p, e2), dot(p, e3)));
+}
+
+function makeModel(src, extra) {
+  const ps = align(src.atoms);
+  return { atoms: src.atoms.map((a, i) => ({ ...a, p: ps[i] })), bonds: src.bonds, ...extra };
+}
+
+/* ---------------- chemistry helpers ---------------- */
+function neighbors(m) { const nb = m.atoms.map(() => []); for (const b of m.bonds) { nb[b.a].push(b.b); nb[b.b].push(b.a); } return nb; }
+function components(m) {
+  const par = m.atoms.map((_, i) => i); const f = (x) => (par[x] === x ? x : (par[x] = f(par[x])));
+  for (const b of m.bonds) par[f(b.a)] = f(b.b);
+  return new Set(m.atoms.map((_, i) => f(i))).size;
+}
+const ringCount = (m) => m.bonds.length - m.atoms.length + components(m);
+function formulaOf(atoms) {
+  const c = {}; for (const a of atoms) c[a.el] = (c[a.el] || 0) + 1;
+  const keys = Object.keys(c).sort((x, y) => (x === 'C' ? -1 : y === 'C' ? 1 : x === 'H' ? -1 : y === 'H' ? 1 : x.localeCompare(y)));
+  return keys.map((k) => k + (c[k] > 1 ? c[k] : '')).join('');
+}
+const fmtF = (f) => f.replace(/(\d+)/g, '<sub>$1</sub>');
+function bondInRing(m, bi) {
+  const { a, b } = m.bonds[bi]; const nb = m.atoms.map(() => []);
+  m.bonds.forEach((x, i) => { if (i !== bi) { nb[x.a].push(x.b); nb[x.b].push(x.a); } });
+  const seen = new Set([a]); const st = [a];
+  while (st.length) { const v = st.pop(); if (v === b) return true; for (const w of nb[v]) if (!seen.has(w)) { seen.add(w); st.push(w); } }
+  return false;
+}
+
+/* "AI drew it wrong": drop one O (and its H), and break one ring bond. */
+function breakSmall(m) {
+  const nb = neighbors(m);
+  let oi = -1; for (let i = m.atoms.length - 1; i >= 0; i--) if (m.atoms[i].el === 'O') { oi = i; break; }
+  const drop = new Set([oi, ...nb[oi].filter((k) => m.atoms[k].el === 'H')]);
+  let ringBond = -1;
+  for (let i = 0; i < m.bonds.length; i++) { const { a, b } = m.bonds[i]; if (m.atoms[a].el === 'C' && m.atoms[b].el === 'C' && bondInRing(m, i)) { ringBond = i; break; } }
+  const map = new Map(); const atoms = [];
+  m.atoms.forEach((a, i) => { if (!drop.has(i)) { map.set(i, atoms.length); atoms.push(a); } });
+  const bonds = m.bonds.filter((b, i) => i !== ringBond && !drop.has(b.a) && !drop.has(b.b)).map((b) => ({ a: map.get(b.a), b: map.get(b.b), o: b.o }));
+  return { ...m, atoms, bonds, broken: true };
+}
+
+/* ---------------- DNA layout & checks ---------------- */
+function centroid(ps) { const c = new THREE.Vector3(); ps.forEach((p) => c.add(p)); return c.divideScalar(ps.length || 1); }
+const BACKBONE = /^(P|OP1|OP2|OP3|O1P|O2P)$/;
+function dnaLayout(m) {
+  const res = new Map();
+  for (const a of m.atoms) {
+    const k = a.chain + a.seq;
+    if (!res.has(k)) res.set(k, { chain: a.chain, seq: a.seq, res: a.res, at: {}, base: [] });
+    const r = res.get(k); r.at[a.name] = a.p;
+    if (!a.name.includes("'") && !BACKBONE.test(a.name)) r.base.push(a.p);
+  }
+  if (m.mismatch) { const r = res.get(m.mismatch.key); if (r) r.res = m.mismatch.to; }
+  const chains = {}; for (const r of res.values()) (chains[r.chain] ??= []).push(r);
+  for (const c in chains) chains[c].sort((x, y) => x.seq - y.seq);
+  const strands = Object.values(chains).map((list) => { const pts = []; for (const r of list) { if (r.at.P) pts.push(r.at.P); if (r.at["C4'"]) pts.push(r.at["C4'"]); } return pts; });
+  const A = chains.A || [], B = chains.B || []; const pairs = [];
+  for (let i = 0; i < Math.min(A.length, B.length); i++) {
+    const ra = A[i], rb = B[B.length - 1 - i];
+    const ca = centroid(ra.base), cb = centroid(rb.base);
+    pairs.push({ ra, rb, ca, cb, mid: ca.clone().add(cb).multiplyScalar(0.5) });
+  }
+  const rungs = [];
+  for (const p of pairs) {
+    rungs.push({ pts: [p.ra.at["C4'"], p.ra.at["C1'"], p.ca, p.mid], base: p.ra.res.replace('D', '') });
+    rungs.push({ pts: [p.rb.at["C4'"], p.rb.at["C1'"], p.cb, p.mid], base: p.rb.res.replace('D', '') });
+  }
+  return { strands, rungs, pairs, chains };
+}
+function breakDNA(m) {
+  const atoms = m.atoms.map((a) => ({ ...a, p: new THREE.Vector3(-a.p.x, a.p.y, a.p.z) }));
+  const B = [...new Set(m.atoms.filter((a) => a.chain === 'B').map((a) => a.seq))].sort((x, y) => x - y);
+  const partnerOfA6 = B[B.length - 1 - 5];
+  const out = { ...m, atoms, broken: true, mismatch: { key: 'B' + partnerOfA6, to: 'DG' } };
+  out.layout = dnaLayout(out);
+  return out;
+}
+function dnaChecks(m) {
+  const lay = m.layout; const items = [];
+  const nChains = Object.keys(lay.chains).length;
+  items.push({ ok: nChains === 2, t: '两条链', d: `模型 ${nChains} 条 · 标准 2 条` });
+  const comp = { DA: 'DT', DT: 'DA', DG: 'DC', DC: 'DG' };
+  const badPairs = lay.pairs.map((p, i) => ({ i, a: p.ra.res, b: p.rb.res })).filter((p) => comp[p.a] !== p.b);
+  items.push({
+    ok: badPairs.length === 0, t: '碱基配对 A–T、G–C',
+    d: `${lay.pairs.length} 对，${lay.pairs.length - badPairs.length} 对符合规则`,
+    why: badPairs.length ? `第 ${badPairs[0].i + 1} 对配成了 ${badPairs[0].a.slice(1)}–${badPairs[0].b.slice(1)}，不符合配对规则` : '',
+  });
+  // helix geometry from strand A C1' atoms and all P atoms; helix axis is X after alignment
+  const Ps = m.atoms.filter((a) => a.el === 'P').map((a) => a.p);
+  const cy = Ps.reduce((s, p) => s + p.y, 0) / Ps.length, cz = Ps.reduce((s, p) => s + p.z, 0) / Ps.length;
+  const c1 = (lay.chains.A || []).map((r) => r.at["C1'"]).filter(Boolean);
+  let sumT = 0, sumX = 0;
+  for (let i = 1; i < c1.length; i++) {
+    let d = Math.atan2(c1[i].z - cz, c1[i].y - cy) - Math.atan2(c1[i - 1].z - cz, c1[i - 1].y - cy);
+    while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    sumT += d; sumX += c1[i].x - c1[i - 1].x;
+  }
+  const right = sumT * sumX > 0; const steps = c1.length - 1;
+  items.push({ ok: right, t: '螺旋方向', d: right ? '右手螺旋（自然界的 B 型 DNA 都是右手）' : '左手螺旋', why: right ? '' : '插画里很常见的错误：螺旋拧反了' });
+  const twist = Math.abs(sumT) / steps * 180 / Math.PI, bpt = 360 / twist;
+  items.push({ ok: bpt > 9.5 && bpt < 11, t: '每圈碱基对数', d: `${bpt.toFixed(1)} 对/圈 · B 型参考约 10–10.5` });
+  const rise = Math.abs(sumX) / steps;
+  items.push({ ok: rise > 3.0 && rise < 3.7, t: '相邻碱基对间距', d: `${rise.toFixed(2)} Å · B 型参考约 3.3 Å` });
+  const diam = 2 * Ps.reduce((s, p) => s + Math.hypot(p.y - cy, p.z - cz), 0) / Ps.length;
+  items.push({ ok: diam > 16.5 && diam < 20.5, t: '磷原子所在直径', d: `${diam.toFixed(1)} Å · B 型参考约 18 Å` });
+  return items;
+}
+const AA = { ALA: 'A', ARG: 'R', ASN: 'N', ASP: 'D', CYS: 'C', GLN: 'Q', GLU: 'E', GLY: 'G', HIS: 'H', ILE: 'I', LEU: 'L', LYS: 'K', MET: 'M', PHE: 'F', PRO: 'P', SER: 'S', THR: 'T', TRP: 'W', TYR: 'Y', VAL: 'V' };
+function residuesOf(m) {
+  const map = new Map();
+  for (const a of m.atoms) { if (!map.has(a.seq)) map.set(a.seq, { seq: a.seq, res: a.res, at: {} }); map.get(a.seq).at[a.name] = a.p; }
+  return [...map.values()].sort((x, y) => x.seq - y.seq);
+}
+/* "AI drew it wrong" for a peptide: drop residue 4 (Phe) and mirror the whole chain. */
+function breakPeptide(m) {
+  const map = new Map(); const atoms = [];
+  m.atoms.forEach((a, i) => { if (a.seq !== 4) { map.set(i, atoms.length); atoms.push({ ...a, p: new THREE.Vector3(-a.p.x, a.p.y, a.p.z) }); } });
+  const bonds = m.bonds.filter((b) => map.has(b.a) && map.has(b.b)).map((b) => ({ a: map.get(b.a), b: map.get(b.b), o: b.o }));
+  return { ...m, atoms, bonds, broken: true };
+}
+function bondLengthItem(m) {
+  let lo = 9, hi = 0, bad = 0;
+  for (const b of m.bonds) {
+    const A = m.atoms[b.a], B = m.atoms[b.b]; const len = A.p.distanceTo(B.p);
+    lo = Math.min(lo, len); hi = Math.max(hi, len);
+    if (Math.abs(len - ((COV[A.el] || 0.8) + (COV[B.el] || 0.8))) > 0.25) bad++;
+  }
+  return { ok: bad === 0, t: '键长在化学合理范围', d: `${m.bonds.length} 根键，${lo.toFixed(2)}–${hi.toFixed(2)} Å` };
+}
+function pepChecks(m, ref) {
+  const items = []; const rs = residuesOf(m), r0 = residuesOf(ref);
+  const seq = rs.map((r) => AA[r.res] ?? 'X').join(''), seq0 = r0.map((r) => AA[r.res] ?? 'X').join('');
+  const okSeq = seq === seq0 && DATA.pep.fullSeq.startsWith(seq);
+  items.push({ ok: okSeq, t: '氨基酸序列', d: `模型 <span class="mono">${seq}</span>（${rs.length} 个）`, why: okSeq ? '' : `标准序列是 ${seq0}，少了一个氨基酸` });
+  let pb = 0; for (let i = 1; i < rs.length; i++) { const c = rs[i - 1].at.C, n = rs[i].at.N; if (c && n && c.distanceTo(n) < 1.6) pb++; }
+  items.push({ ok: pb === r0.length - 1, t: '肽键（氨基酸之间的连接）', d: `模型 ${pb} 个 · 标准 ${r0.length - 1} 个`, why: pb === r0.length - 1 ? '' : '链在中间断开了' });
+  let L = 0, D = 0;
+  for (const r of rs) { const { N, CA, C, CB } = r.at; if (!N || !CA || !C || !CB) continue; const v = N.clone().sub(CA).dot(C.clone().sub(CA).cross(CB.clone().sub(CA))); if (v > 0) L++; else D++; }
+  items.push({ ok: D === 0, t: '氨基酸手性', d: D === 0 ? `${L} 个全部是 L 型（人体蛋白质只用 L 型；甘氨酸没有手性，不计）` : `${D} 个变成了 D 型`, why: D ? '整条链被镜像翻转，就像左手变成右手，在人体里是另一种东西' : '' });
+  items.push(bondLengthItem(m));
+  return items;
+}
+function smallChecks(m, ref, formula) {
+  const items = [];
+  const f = formulaOf(m.atoms);
+  items.push({ ok: f === formula, t: '原子组成', d: `模型 ${fmtF(f)} · PubChem ${fmtF(formula)}`, why: f === formula ? '' : '少了原子，分子式对不上' });
+  items.push({ ok: m.bonds.length === ref.bonds.length, t: '化学键数量', d: `模型 ${m.bonds.length} 根 · 标准 ${ref.bonds.length} 根` });
+  const r = ringCount(m), r0 = ringCount(ref);
+  items.push({ ok: r === r0, t: '环的数量', d: `模型 ${r} 个 · 标准 ${r0} 个`, why: r === r0 ? '' : '环被画断了，这在化学上是另一种分子' });
+  items.push(bondLengthItem(m));
+  return items;
+}
+
+/* ---------------- molecules ---------------- */
+const MOLS = DATA.mols.map((d) => ({ ...d, kind: 'small', src: parseSDF(d.sdf) }));
+MOLS.push({ ...DATA.pep, id: 'endorphin', kind: 'peptide', src: parsePDB(DATA.pep.pdb) });
+MOLS.push({ ...DATA.dna, id: 'dna', kind: 'dna', src: parsePDB(DATA.dna.pdb) });
+for (const m of MOLS) {
+  m.model = makeModel(m.src, { kind: m.kind });
+  if (m.kind === 'dna') m.model.layout = dnaLayout(m.model);
+}
+const ALIASES = {
+  dopamine: ['多巴胺', 'dopamine'], serotonin: ['血清素', '5-羟色胺', '5羟色胺', 'serotonin', '5-ht'],
+  epinephrine: ['肾上腺素', 'epinephrine', 'adrenaline'], caffeine: ['咖啡因', 'caffeine'],
+  cortisol: ['皮质醇', '氢化可的松', 'cortisol', 'hydrocortisone'],
+  endorphin: ['内啡肽', 'β-内啡肽', 'beta-内啡肽', 'b-内啡肽', 'endorphin', 'beta-endorphin', 'β-endorphin'],
+  dna: ['dna', 'dna双螺旋', '双螺旋', 'dna螺旋', '脱氧核糖核酸', 'b-dna'],
+};
+const byId = (id) => MOLS.find((m) => m.id === id);
+function brokenModel(mol) { return (mol._broken ??= mol.kind === 'dna' ? breakDNA(mol.model) : mol.kind === 'peptide' ? breakPeptide(mol.model) : breakSmall(mol.model)); }
+
+/* ---------------- renderer ---------------- */
+const view = $('view');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { view.insertAdjacentHTML('beforeend', '<div class="nogl">这台设备的浏览器没有开启 WebGL，3D 视图无法显示。换 Safari、Chrome 或 Edge 的新版本再试。</div>'); }
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 2000);
+scene.add(camera);
+const pivot = new THREE.Group(); scene.add(pivot);
+let controls, composer, bloom, labelR, envTex;
+const keyL = new THREE.DirectionalLight(0xffffff, 2); keyL.position.set(6, 8, 6); camera.add(keyL);
+const rimL = new THREE.DirectionalLight(0xffffff, 1); rimL.position.set(-7, 3, -9); camera.add(rimL);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x223, 0.4); scene.add(hemi);
+
+if (renderer) {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  view.prepend(renderer.domElement);
+  labelR = new CSS2DRenderer(); labelR.domElement.className = 'labels'; view.insertBefore(labelR.domElement, renderer.domElement.nextSibling);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.enablePan = false; controls.rotateSpeed = 0.8;
+  controls.addEventListener('start', () => { userTouched = performance.now(); });
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  envTex = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+  scene.environment = envTex;
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.8, 0.6, 0.6);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+}
+
+function bgTex(inner, outer) {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d'); const gr = g.createRadialGradient(256, 220, 10, 256, 256, 400);
+  gr.addColorStop(0, inner); gr.addColorStop(1, outer); g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const LOOK = {
+  points: { bg: bgTex('#15263b', '#060a11'), key: [0xffffff, 1.6], rim: [0x88aaff, 0.8], hemi: 0.7 },
+  clay: { bg: bgTex('#a3a8ae', '#61676f'), key: [0xffffff, 2.3], rim: [0xffffff, 0.7], hemi: 0.55 },
+  standard: { bg: bgTex('#ffffff', '#dde1e6'), key: [0xffffff, 2.0], rim: [0xffffff, 0.9], hemi: 0.6 },
+  spacefill: { bg: bgTex('#ffffff', '#e4e6e9'), key: [0xffffff, 2.1], rim: [0xffffff, 0.8], hemi: 0.6 },
+  glass: { bg: bgTex('#152a49', '#02050b'), key: [0xd6e8ff, 1.6], rim: [0x5cc8ff, 2.0], hemi: 0.25, bloom: [0.55, 0.45, 0.85] },
+  organic: { bg: bgTex('#2a201f', '#050404'), key: [0xffe8de, 2.1], rim: [0xff3a28, 2.4], hemi: 0.1, bloom: [0.55, 0.45, 0.85] },
+  depth: { bg: new THREE.Color(0x000000), raw: true },
+  normal: { bg: new THREE.Color(0.5, 0.5, 1.0), raw: true },
+  line: { bg: new THREE.Color(0xffffff), raw: true },
+};
+
+/* ---------------- materials ---------------- */
+const CPK = { H: 0xffffff, C: 0x8e8e8e, N: 0x3050f8, O: 0xff0d0d, P: 0xff8000, S: 0xffff30 };
+const BASEC = { A: 0xe2574c, T: 0x3f86d8, G: 0x3aa864, C: 0xf2b632 };
+const matCache = new Map();
+const cached = (k, f) => (matCache.has(k) ? matCache.get(k) : (matCache.set(k, f()), matCache.get(k)));
+const clayMat = () => cached('clay', () => new THREE.MeshStandardMaterial({ color: 0xedebe7, roughness: 0.85, metalness: 0, envMapIntensity: 0.6 }));
+const stdMat = (hex) => cached('std' + hex, () => new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.3, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.25, envMapIntensity: 0.9 }));
+const glassMat = (hex) => cached('glass' + hex, () => new THREE.MeshPhysicalMaterial({ color: hex, transmission: 1, thickness: 0.6, roughness: 0.06, ior: 1.45, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.3, attenuationColor: new THREE.Color(hex), attenuationDistance: 2.5 }));
+const glowMat = (hex, k = 2.4) => cached('glow' + hex + k, () => new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(k) }));
+
+const NOISE_GLSL = `
+float hash3(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float vnoise(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(hash3(i+vec3(0.,0.,0.)),hash3(i+vec3(1.,0.,0.)),f.x), mix(hash3(i+vec3(0.,1.,0.)),hash3(i+vec3(1.,1.,0.)),f.x),f.y),
+             mix(mix(hash3(i+vec3(0.,0.,1.)),hash3(i+vec3(1.,0.,1.)),f.x), mix(hash3(i+vec3(0.,1.,1.)),hash3(i+vec3(1.,1.,1.)),f.x),f.y), f.z); }
+float fbm(vec3 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++){ s += a*vnoise(p); p *= 2.03; a *= 0.5; } return s/0.9375; }
+`;
+/* Flesh: mottled diffuse, dark crevices, glowing veins, translucent-looking rim. */
+function fleshMat(o) {
+  const key = 'flesh' + JSON.stringify(o);
+  return cached(key, () => {
+    const m = new THREE.MeshPhysicalMaterial({ color: o.base, roughness: o.rough ?? 0.55, metalness: 0, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(o.sheen ?? 0xffb8ac), clearcoat: o.coat ?? 0.35, clearcoatRoughness: 0.35, envMapIntensity: 0.35 });
+    const U = { uDark: { value: new THREE.Color(o.dark) }, uGlow: { value: new THREE.Color(o.glow) }, uGlowAmt: { value: o.glowAmt }, uRim: { value: new THREE.Color(o.rim).multiplyScalar(o.rimAmt) }, uFreq: { value: o.freq } };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vObj; uniform vec3 uDark; uniform vec3 uGlow; uniform float uGlowAmt; uniform vec3 uRim; uniform float uFreq;\n' + NOISE_GLSL)
+        .replace('#include <color_fragment>', '#include <color_fragment>\nfloat n1 = fbm(vObj*uFreq); diffuseColor.rgb = mix(diffuseColor.rgb, uDark, smoothstep(0.38, 0.78, n1)*0.9);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat n2 = fbm(vObj*uFreq*1.9 + 7.3); totalEmissiveRadiance += uGlow * uGlowAmt * smoothstep(0.56, 0.86, n2);\nfloat rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.6); totalEmissiveRadiance += uRim * rimF;');
+    };
+    m.customProgramCacheKey = () => 'flesh-v1';
+    return m;
+  });
+}
+
+/* ---------------- geometry ---------------- */
+const SPH = new THREE.SphereGeometry(1, 48, 32);
+const SPH_LO = new THREE.SphereGeometry(1, 16, 12);
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true);
+const BS_R = { H: 0.21, C: 0.34, N: 0.33, O: 0.32, P: 0.42, S: 0.42 };
+const UP = new THREE.Vector3(0, 1, 0);
+const sphereM = (it) => new THREE.Matrix4().compose(it.p, new THREE.Quaternion(), new THREE.Vector3(it.r, it.r, it.r));
+function stickM(it) {
+  const d = it.p2.clone().sub(it.p1); const len = d.length();
+  const q = new THREE.Quaternion().setFromUnitVectors(UP, d.normalize());
+  return new THREE.Matrix4().compose(it.p1.clone().add(it.p2).multiplyScalar(0.5), q, new THREE.Vector3(it.r, len, it.r));
+}
+function instanced(geo, mat, items, fn, hullW) {
+  const m = new THREE.InstancedMesh(geo, mat, items.length);
+  items.forEach((it, i) => m.setMatrixAt(i, fn(it)));
+  m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.userData.hullW = hullW; return m;
+}
+function sticks(mol, bondR) {
+  const nb = neighbors(mol); const out = [];
+  for (const b of mol.bonds) {
+    const A = mol.atoms[b.a], B = mol.atoms[b.b];
+    const dir = B.p.clone().sub(A.p).normalize();
+    let offs = [new THREE.Vector3()], r = bondR;
+    if (b.o === 2) {
+      let ref = null;
+      for (const k of nb[b.a]) if (k !== b.b) { ref = mol.atoms[k].p; break; }
+      if (!ref) for (const k of nb[b.b]) if (k !== b.a) { ref = mol.atoms[k].p; break; }
+      const perp = ref ? ref.clone().sub(A.p) : new THREE.Vector3(0, 0, 1);
+      perp.sub(dir.clone().multiplyScalar(perp.dot(dir)));
+      if (perp.lengthSq() < 1e-6) perp.set(0, 0, 1);
+      perp.normalize();
+      offs = [perp.clone().multiplyScalar(bondR * 0.8), perp.clone().multiplyScalar(-bondR * 0.8)]; r = bondR * 0.62;
+    }
+    const mid = A.p.clone().add(B.p).multiplyScalar(0.5);
+    for (const o of offs) {
+      out.push({ p1: A.p.clone().add(o), p2: mid.clone().add(o), r, el: A.el });
+      out.push({ p1: mid.clone().add(o), p2: B.p.clone().add(o), r, el: B.el });
+    }
+  }
+  return out;
+}
+function ballStick(mol, atomMat, bondMat, { atomScale = 1, bondR = 0.1 } = {}) {
+  const g = new THREE.Group(); const byEl = {};
+  mol.atoms.forEach((a) => (byEl[a.el] ??= []).push({ p: a.p, r: (BS_R[a.el] || 0.35) * atomScale }));
+  for (const el in byEl) g.add(instanced(SPH, atomMat(el), byEl[el], sphereM, 0.12));
+  const sByEl = {}; sticks(mol, bondR).forEach((s) => (sByEl[s.el] ??= []).push(s));
+  for (const el in sByEl) g.add(instanced(CYL, bondMat(el), sByEl[el], stickM, 0.5));
+  return g;
+}
+
+const noise = new ImprovedNoise();
+function fbm3(x, y, z) { let a = 0.5, s = 0, f = 1; for (let i = 0; i < 4; i++) { s += a * noise.noise(x * f + 3.1, y * f + 1.7, z * f + 5.3); f *= 2.1; a *= 0.5; } return s; }
+function prep(geo) { geo.deleteAttribute('uv'); geo.deleteAttribute('normal'); const g = mergeVertices(geo); g.computeVertexNormals(); return g; }
+function displace(geo, amp, freq) {
+  const p = geo.attributes.position, n = geo.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i); const d = amp * fbm3(x * freq, y * freq, z * freq);
+    p.setXYZ(i, x + n.getX(i) * d, y + n.getY(i) * d, z + n.getZ(i) * d);
+  }
+  geo.computeVertexNormals(); return geo;
+}
+/* A tube whose radius follows profile(t), t in [0,1] along the curve. */
+function profiledTube(curve, segs, radius, radial, profile) {
+  const geo = new THREE.TubeGeometry(curve, segs, radius, radial, false);
+  if (profile) {
+    const p = geo.attributes.position; const c = new THREE.Vector3(); const v = new THREE.Vector3();
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs; curve.getPointAt(t, c); const s = profile(t);
+      for (let j = 0; j <= radial; j++) { const k = i * (radial + 1) + j; v.fromBufferAttribute(p, k).sub(c).multiplyScalar(s).add(c); p.setXYZ(k, v.x, v.y, v.z); }
+    }
+  }
+  return geo;
+}
+const curveOf = (pts) => new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+
+/* ---------------- builders per look ---------------- */
+function buildPoints(mol) {
+  const g = new THREE.Group(); const dna = mol.kind === 'dna';
+  const byEl = {}; mol.atoms.forEach((a) => (byEl[a.el] ??= []).push({ p: a.p, r: dna ? 0.34 : 0.12 }));
+  for (const el in byEl) g.add(instanced(SPH_LO, new THREE.MeshBasicMaterial({ color: el === 'C' ? 0xb9c7d6 : CPK[el] ?? 0xffffff }), byEl[el], sphereM));
+  const pos = []; for (const b of mol.bonds) { const A = mol.atoms[b.a].p, B = mol.atoms[b.b].p; pos.push(A.x, A.y, A.z, B.x, B.y, B.z); }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5f7fa3, transparent: true, opacity: dna ? 0.45 : 0.6 })));
+  const R = radiusOf(mol);
+  const grid = new THREE.GridHelper(R * 2.6, dna ? 26 : 16, 0x2b4867, 0x172839); grid.position.y = -R * 0.85; g.add(grid);
+  if (!dna) mol.atoms.forEach((a) => { const d = document.createElement('div'); d.className = 'lbl'; d.textContent = a.el; const o = new CSS2DObject(d); o.position.copy(a.p); g.add(o); });
+  return g;
+}
+const VDW = { H: 1.1, C: 1.7, N: 1.55, O: 1.52, P: 1.8, S: 1.8 };
+function spaceFill(mol) {
+  const g = new THREE.Group(); const byEl = {};
+  mol.atoms.forEach((a) => (byEl[a.el] ??= []).push({ p: a.p, r: VDW[a.el] ?? 1.6 }));
+  for (const el in byEl) g.add(instanced(SPH, stdMat(el === 'C' ? 0x474747 : CPK[el] ?? 0xcccccc), byEl[el], sphereM, 0.05));
+  return g;
+}
+function buildSmall(mol, look) {
+  if (look === 'spacefill') return spaceFill(mol);
+  if (look === 'clay') return ballStick(mol, clayMat, clayMat);
+  if (look === 'standard') return ballStick(mol, (el) => stdMat(CPK[el] ?? 0xcccccc), (el) => stdMat(CPK[el] ?? 0xcccccc));
+  if (look === 'glass') {
+    const tint = { H: 0xffffff, C: 0xd8ecff, N: 0xaec2ff, O: 0xffb2b2 };
+    const core = { H: 0x9fb6ff, C: 0x53d6ff, N: 0x4b6bff, O: 0xff3b3b };
+    const g = ballStick(mol, (el) => glassMat(tint[el] ?? 0xffffff), () => glassMat(0xeaf4ff), { atomScale: 1.3, bondR: 0.09 });
+    const byEl = {}; mol.atoms.forEach((a) => (byEl[a.el] ??= []).push({ p: a.p, r: (BS_R[a.el] || 0.35) * 0.42 }));
+    for (const el in byEl) g.add(instanced(SPH_LO, glowMat(core[el] ?? 0xffffff, el === 'H' ? 0.7 : 1.5), byEl[el], sphereM));
+    return g;
+  }
+  if (look === 'organic') {
+    const fleshG = [], nodeG = [];
+    const R = { H: 0.27, C: 0.5, N: 0.62, O: 0.6 };
+    for (const a of mol.atoms) {
+      const geo = prep(new THREE.IcosahedronGeometry(R[a.el] ?? 0.5, mol.atoms.length > 100 ? 6 : 9)); geo.translate(a.p.x, a.p.y, a.p.z);
+      (a.el === 'N' || a.el === 'O' ? nodeG : fleshG).push(geo);
+    }
+    for (const b of mol.bonds) {
+      const A = mol.atoms[b.a].p, B = mol.atoms[b.b].p; const len = A.distanceTo(B);
+      const hasH = mol.atoms[b.a].el === 'H' || mol.atoms[b.b].el === 'H';
+      const rb = (hasH ? 0.1 : 0.19) * (b.o === 2 ? 1.25 : 1);
+      const geo = prep(new THREE.CylinderGeometry(1, 1, 1, 28, 18, true));
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) { const y = p.getY(i); const s = rb * (1 + 0.85 * Math.pow(Math.abs(y) * 2, 4)); p.setXYZ(i, p.getX(i) * s, y * len, p.getZ(i) * s); }
+      geo.computeVertexNormals();
+      geo.applyMatrix4(new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(UP, B.clone().sub(A).normalize()), new THREE.Vector3(1, 1, 1)));
+      fleshG.push(geo);
+    }
+    [...fleshG, ...nodeG].forEach((g) => displace(g, 0.05, 2.3));
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(mergeGeometries(fleshG), fleshMat({ base: 0xc98e86, dark: 0x6a2622, glow: 0xff2a12, glowAmt: 0.06, rim: 0xff6a55, rimAmt: 0.12, freq: 3.2 })));
+    if (nodeG.length) g.add(new THREE.Mesh(mergeGeometries(nodeG), fleshMat({ base: 0x5a1d19, dark: 0x140404, glow: 0xff2408, glowAmt: 3.2, rim: 0xff3a22, rimAmt: 0.15, freq: 4.2, rough: 0.7, coat: 0.2 })));
+    return g;
+  }
+}
+function buildDNA(mol, look) {
+  const lay = mol.layout; const g = new THREE.Group();
+  if (look === 'spacefill') return spaceFill(mol);
+  if (look === 'clay' || look === 'standard') {
+    const back = look === 'clay' ? clayMat() : stdMat(0x8ea2b8);
+    const base = (b) => (look === 'clay' ? clayMat() : stdMat(BASEC[b] ?? 0xcccccc));
+    for (const s of lay.strands) {
+      const m = new THREE.Mesh(new THREE.TubeGeometry(curveOf(s), s.length * 8, 1.25, 20, false), back); m.userData.hullW = 0.22; g.add(m);
+      for (const e of [s[0], s[s.length - 1]]) { const c = new THREE.Mesh(SPH, back); c.scale.setScalar(1.25); c.position.copy(e); c.userData.hullW = 0.18; g.add(c); }
+    }
+    for (const r of lay.rungs) {
+      const m = new THREE.Mesh(new THREE.TubeGeometry(curveOf(r.pts), 24, 0.55, 14, false), base(r.base)); m.userData.hullW = 0.2; g.add(m);
+      const c = new THREE.Mesh(SPH, base(r.base)); c.scale.setScalar(0.55); c.position.copy(r.pts[r.pts.length - 1]); c.userData.hullW = 0.3; g.add(c);
+    }
+    return g;
+  }
+  if (look === 'glass') {
+    for (const s of lay.strands) {
+      const c = curveOf(s);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(c, s.length * 8, 1.35, 24, false), glassMat(0xbfe2ff)));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(c, s.length * 8, 0.22, 8, false), glowMat(0x46c8ff, 1.4)));
+    }
+    for (const r of lay.rungs) {
+      const c = curveOf(r.pts);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 24, 0.62, 16, false), glassMat(0xe6f2ff)));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 24, 0.16, 6, false), glowMat(BASEC[r.base] ?? 0xffffff, 1.5)));
+    }
+    return g;
+  }
+  if (look === 'organic') {
+    const fleshG = [], nodeG = [];
+    for (const s of lay.strands) {
+      fleshG.push(prep(profiledTube(curveOf(s), s.length * 10, 1.55, 26, null)));
+      for (const e of [s[0], s[s.length - 1]]) { const c = prep(new THREE.IcosahedronGeometry(1.55, 6)); c.translate(e.x, e.y, e.z); fleshG.push(c); }
+    }
+    for (const r of lay.rungs) fleshG.push(prep(profiledTube(curveOf(r.pts), 40, 0.62, 16, (t) => 1 + 1.3 * Math.pow(1 - t, 3))));
+    for (const p of lay.pairs) { const c = prep(new THREE.IcosahedronGeometry(1.25, 7)); c.translate(p.mid.x, p.mid.y, p.mid.z); nodeG.push(c); }
+    [...fleshG, ...nodeG].forEach((x) => displace(x, 0.28, 0.6));
+    g.add(new THREE.Mesh(mergeGeometries(fleshG), fleshMat({ base: 0xc48c84, dark: 0x5e211d, glow: 0xff2a12, glowAmt: 0.05, rim: 0xff6a55, rimAmt: 0.12, freq: 0.95 })));
+    g.add(new THREE.Mesh(mergeGeometries(nodeG), fleshMat({ base: 0x581b17, dark: 0x120303, glow: 0xff2408, glowAmt: 3.4, rim: 0xff3a22, rimAmt: 0.15, freq: 1.5, rough: 0.7, coat: 0.2 })));
+    return g;
+  }
+}
+const hullCache = new Map();
+function hullGeo(geo, w) {
+  const k = geo.uuid + ':' + w; if (hullCache.has(k)) return hullCache.get(k);
+  const h = geo.clone(); const p = h.attributes.position, n = h.attributes.normal;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * w, p.getY(i) + n.getY(i) * w, p.getZ(i) + n.getZ(i) * w);
+  hullCache.set(k, h); return h;
+}
+function buildLine(src) {
+  const g = new THREE.Group();
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff }); const black = new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.BackSide });
+  src.traverse((o) => {
+    if (!o.isMesh) return; const hg = hullGeo(o.geometry, o.userData.hullW ?? 0.15);
+    if (o.isInstancedMesh) {
+      const a = new THREE.InstancedMesh(o.geometry, white, o.count); a.instanceMatrix.copy(o.instanceMatrix);
+      const b = new THREE.InstancedMesh(hg, black, o.count); b.instanceMatrix.copy(o.instanceMatrix); g.add(a, b);
+    } else {
+      const a = new THREE.Mesh(o.geometry, white); const b = new THREE.Mesh(hg, black);
+      for (const x of [a, b]) { x.position.copy(o.position); x.quaternion.copy(o.quaternion); x.scale.copy(o.scale); }
+      g.add(a, b);
+    }
+  });
+  return g;
+}
+function radiusOf(mol) { let r = 0; for (const a of mol.atoms) r = Math.max(r, a.p.length()); return r + (mol.kind === 'dna' ? 2.4 : 0.9); }
+
+const groupCache = new Map();
+function groupFor(mol, model, look) {
+  const key = mol.id + (model.broken ? ':x:' : ':') + look;
+  if (groupCache.has(key)) return groupCache.get(key);
+  let g;
+  if (look === 'points') g = buildPoints(model);
+  else if (look === 'line') g = buildLine(groupFor(mol, model, 'clay'));
+  else if (look === 'depth' || look === 'normal') g = groupFor(mol, model, 'clay');
+  else g = model.kind === 'dna' ? buildDNA(model, look) : buildSmall(model, look);
+  groupCache.set(key, g); return g;
+}
+
+/* ---------------- state & UI ---------------- */
+const STEPS = [
+  { n: '① 识别', t: '名称 → 编号', s: '查权威数据库' },
+  { n: '② 白模', t: '调出白模', s: '资源库调图 / 自动生成' },
+  { n: '③ 图生图', t: '白模 → 成品', s: '换材质、灯光、背景' },
+  { n: '④ 锁形状', t: '约束图', s: '不让 AI 改结构' },
+  { n: '⑤ 质检', t: '自动核对', s: '不合格不交付' },
+];
+const STYLES = [['standard', '论文标准'], ['spacefill', '空间填充'], ['glass', '玻璃质感'], ['organic', '有机肉质']];
+const PASSES = [['depth', '深度图'], ['normal', '法线图'], ['line', '线稿']];
+const state = { mol: 'dopamine', step: 3, style: 'organic', pass: 'depth', broken: false, spin: !reduceMotion };
+let userTouched = -1e9;
+
+$('chips').innerHTML = MOLS.map((m) => `<button type="button" class="chip" data-id="${m.id}">${m.zh}</button>`).join('');
+$('steps').innerHTML = STEPS.map((s, i) => `<li><button type="button" class="step" role="tab" id="step-${i + 1}" data-step="${i + 1}"><span class="n">${s.n}</span><span class="t">${s.t}</span><span class="s">${s.s}</span></button></li>`).join('');
+
+function lookNow() {
+  if (state.step === 1) return 'points';
+  if (state.step === 2) return 'clay';
+  if (state.step === 3) return state.style;
+  if (state.step === 4) return state.pass;
+  return 'standard';
+}
+let activeGroup = null;
+function setGroup(g) {
+  if (activeGroup === g) return;
+  if (activeGroup) { pivot.remove(activeGroup); activeGroup.traverse((o) => { if (o.isCSS2DObject && o.element.parentNode) o.element.parentNode.removeChild(o.element); }); }
+  activeGroup = g; pivot.add(g);
+}
+function fitCamera(mol) {
+  const R = radiusOf(mol.model);
+  const vf = THREE.MathUtils.degToRad(camera.fov); const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+  const dist = R / Math.sin(Math.min(vf, hf) / 2) * 0.92;
+  const dir = mol.kind === 'dna' ? new THREE.Vector3(0.32, 0.22, 1) : new THREE.Vector3(0.12, 0.18, 1);
+  camera.position.copy(dir.normalize().multiplyScalar(dist));
+  camera.near = dist * 0.02; camera.far = dist * 8; camera.updateProjectionMatrix();
+  if (controls) { controls.target.set(0, 0, 0); controls.minDistance = dist * 0.35; controls.maxDistance = dist * 2.5; controls.update(); }
+  pivot.rotation.set(0, 0, 0);
+}
+let fittedFor = null;
+function applyLook(look) {
+  const L = LOOK[look];
+  scene.background = L.bg;
+  if (L.key) { keyL.color.setHex(L.key[0]); keyL.intensity = L.key[1]; rimL.color.setHex(L.rim[0]); rimL.intensity = L.rim[1]; hemi.intensity = L.hemi; }
+  scene.overrideMaterial = look === 'depth' ? depthMat : look === 'normal' ? normalMat : null;
+  if (bloom) { bloom.enabled = !!L.bloom; if (L.bloom) { bloom.strength = L.bloom[0]; bloom.radius = L.bloom[1]; bloom.threshold = L.bloom[2]; } }
+}
+const depthMat = new THREE.MeshDepthMaterial();
+const normalMat = new THREE.MeshNormalMaterial();
+
+function render() {
+  const mol = byId(state.mol);
+  const model = state.step === 5 && state.broken ? brokenModel(mol) : mol.model;
+  const look = lookNow();
+  if (renderer) {
+    if (fittedFor !== mol.id) { fitCamera(mol); fittedFor = mol.id; }
+    setGroup(groupFor(mol, model, look));
+    applyLook(look);
+  }
+  document.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.id === mol.id)));
+  document.querySelectorAll('.step').forEach((b) => b.setAttribute('aria-selected', String(+b.dataset.step === state.step)));
+  renderSeg(); renderTag(mol, model, look); renderNotes(mol, model);
+  $('spin').textContent = state.spin ? '暂停旋转' : '自动旋转';
+  $('spin').setAttribute('aria-pressed', String(state.spin));
+}
+function renderSeg() {
+  const seg = $('seg');
+  if (state.step === 3) seg.innerHTML = STYLES.map(([k, v]) => `<button type="button" data-style="${k}" aria-pressed="${state.style === k}">${v}</button>`).join('');
+  else if (state.step === 4) seg.innerHTML = PASSES.map(([k, v]) => `<button type="button" data-pass="${k}" aria-pressed="${state.pass === k}">${v}</button>`).join('');
+  else if (state.step === 5) seg.innerHTML = `<button type="button" data-break="0" aria-pressed="${!state.broken}">正确结构</button><button type="button" class="warn" data-break="1" aria-pressed="${state.broken}">模拟 AI 画错</button>`;
+  else seg.innerHTML = '';
+}
+function renderTag(mol, model, look) {
+  const name = { points: '数据库坐标', clay: '白模', standard: '成品 · 论文标准', spacefill: '成品 · 空间填充', glass: '成品 · 玻璃质感', organic: '成品 · 有机肉质', depth: '约束图 · 深度', normal: '约束图 · 法线', line: '约束图 · 线稿' }[look];
+  const extra = state.step === 5 ? (state.broken ? ' · 被改坏的版本' : ' · 正确版本') : '';
+  $('vtag').textContent = `${mol.zh} · ${name}${extra}`;
+}
+
+/* ---------------- notes ---------------- */
+const fmt = (v) => (v >= 0 ? ' ' : '') + v.toFixed(3);
+function coordTable(mol) {
+  if (mol.kind === 'small') {
+    const rows = mol.src.atoms.slice(0, 7).map((a, i) => `<tr><td>${i + 1}</td><td>${a.el}</td><td>${fmt(a.x)}</td><td>${fmt(a.y)}</td><td>${fmt(a.z)}</td></tr>`).join('');
+    return `<div class="table-wrap"><table class="coords"><thead><tr><th>#</th><th>原子</th><th>x</th><th>y</th><th>z</th></tr></thead><tbody>${rows}<tr class="more"><td colspan="5">…共 ${mol.src.atoms.length} 个原子，另有 ${mol.src.bonds.length} 条“谁连谁”的化学键记录</td></tr></tbody></table></div>`;
+  }
+  const rows = mol.src.atoms.slice(0, 7).map((a, i) => `<tr><td>${i + 1}</td><td>${a.name} · ${mol.kind === 'dna' ? a.res.slice(1) : a.res}${a.seq}</td><td>${fmt(a.x)}</td><td>${fmt(a.y)}</td><td>${fmt(a.z)}</td></tr>`).join('');
+  return `<div class="table-wrap"><table class="coords"><thead><tr><th>#</th><th>${mol.kind === 'dna' ? '原子 · 碱基' : '原子 · 氨基酸'}</th><th>x</th><th>y</th><th>z</th></tr></thead><tbody>${rows}<tr class="more"><td colspan="5">…共 ${mol.src.atoms.length} 个原子</td></tr></tbody></table></div>`;
+}
+function renderNotes(mol, model) {
+  const N = $('notes'); const dna = mol.kind === 'dna'; const pep = mol.kind === 'peptide'; let h = '';
+  if (state.step === 1) {
+    h += `<h2>① 识别：“${mol.zh}”→ 唯一编号</h2>`;
+    h += pep
+      ? `<p>“内啡肽”一般指 β-内啡肽：31 个氨基酸连成的多肽，分子量是多巴胺的 20 多倍。PubChem 有它的记录，但没有 3D 结构，因为分子太大、太软，没有固定形状。所以 3D 坐标改从 PDB 取：它和 μ 阿片受体结合时的冷冻电镜结构。</p>
+         <dl class="kv"><dt>名称</dt><dd>β-内啡肽 / ${mol.en}</dd><dt>PubChem 编号</dt><dd><a href="https://pubchem.ncbi.nlm.nih.gov/compound/${mol.cid}" target="_blank" rel="noopener">CID ${mol.cid}</a>（无 3D）</dd><dt>分子式</dt><dd>${fmtF(mol.formula)}</dd><dt>PDB 编号</dt><dd><a href="https://www.rcsb.org/structure/${mol.pdbId}" target="_blank" rel="noopener">${mol.pdbId}</a>，链 ${mol.chain}</dd><dt>完整序列</dt><dd class="mono">${mol.fullSeq.slice(0, 21)}<span style="color:var(--muted)">${mol.fullSeq.slice(21)}</span></dd><dt>测定方法</dt><dd>${mol.method}</dd></dl>
+         <div class="note"><b>为什么只有 21 个氨基酸：</b>实测结构里只看得清和受体贴在一起的前 21 个（序列里亮的部分），后 10 个一直在晃，看不清。真实数据就是这样：看不清的部分不能瞎补，要在图上注明。</div>`
+      : dna
+      ? `<p>用户输入“DNA”，系统去蛋白质结构数据库 PDB 里找到实测结构。之后所有步骤都只认这个编号，不认文字。</p>
+         <dl class="kv"><dt>名称</dt><dd>${mol.zh}（${mol.en}）</dd><dt>PDB 编号</dt><dd><a href="https://www.rcsb.org/structure/${mol.pdbId}" target="_blank" rel="noopener">${mol.pdbId}</a></dd><dt>序列</dt><dd class="mono">${mol.seq}</dd><dt>测定方法</dt><dd>${mol.method}</dd><dt>来源</dt><dd>${mol.authors}</dd></dl>`
+      : `<p>“${mol.zh}”先被翻译成 ${mol.en}，再去 PubChem 查到唯一编号。之后所有步骤都只认这个编号，不认文字。${mol.blurb}</p>
+         <dl class="kv"><dt>名称</dt><dd>${mol.zh}${mol.alias ? '（' + mol.alias + '）' : ''} / ${mol.en}</dd><dt>PubChem 编号</dt><dd><a href="https://pubchem.ncbi.nlm.nih.gov/compound/${mol.cid}" target="_blank" rel="noopener">CID ${mol.cid}</a></dd><dt>分子式</dt><dd>${fmtF(mol.formula)}</dd><dt>分子量</dt><dd>${mol.mw}</dd><dt>标准名</dt><dd class="mono">${mol.iupac}</dd></dl>
+         <figure class="struct"><img src="${mol.png}" alt="${mol.zh}的 2D 结构式"></figure>
+         <p class="cap">PubChem 官方 2D 结构式，生成前先给用户确认“是这个吗”。</p>`;
+    h += `<h3>数据库给的“图纸”</h3>${coordTable(mol)}<p class="cap">每一行是一个原子在空间里的位置，单位是埃（Å，一亿分之一厘米）。左边每个点就是表里的一行。</p>`;
+  } else if (state.step === 2) {
+    h += `<h2>② 白模：形状定死的底图</h2>`;
+    h += `<p>在你们的方案里，这一步从资源库里调出对应的白模图。演示里的白模是程序按第 ① 步的坐标自动搭的：${dna ? '486 个原子简化成两条主链加 12 个碱基对，这是论文里最常见的 DNA 画法' : pep ? '每个原子放一个球，相连的原子之间放一根棍' : '每个原子放一个球，每根化学键放一根棍，双键画成两根'}。</p>`;
+    if (pep) h += `<div class="stats"><div class="stat"><b>${mol.src.atoms.length}</b><span>个原子</span></div><div class="stat"><b>21</b><span>个氨基酸</span></div><div class="stat"><b>0</b><span>次人工建模</span></div></div><p class="cap">实测结构一般不含氢原子（X 射线和冷冻电镜看不清氢），可以按化学规则补上。</p>`;
+    else
+    h += dna
+      ? `<div class="stats"><div class="stat"><b>486</b><span>个原子</span></div><div class="stat"><b>2</b><span>条主链</span></div><div class="stat"><b>12</b><span>个碱基对</span></div></div>`
+      : `<div class="stats"><div class="stat"><b>${mol.src.atoms.length}</b><span>个原子</span></div><div class="stat"><b>${mol.src.bonds.length}</b><span>根化学键</span></div><div class="stat"><b>0</b><span>次人工建模</span></div></div>`;
+    h += `<div class="note"><b>资源库里没有的怎么办？</b>分子、蛋白质、DNA 都能这样当场生成白模，覆盖面从几千张图变成上亿种分子。解剖、细胞这类没有坐标数据的，才需要靠资源库。</div>`;
+    h += `<div class="note"><b>和 2D 白模图比：</b>这是 3D 的，可以转到任何角度出图；资源库里的 2D 图只有画好的那一个角度。</div>`;
+  } else if (state.step === 3) {
+    const st = state.style;
+    h += `<h2>③ 图生图：白模 → 成品</h2><p>形状一点没变，只换了材质、灯光和背景。切换下方三种风格对比看。</p>`;
+    if (st === 'standard') h += `<p><b>论文标准：</b>${dna ? '主链加碱基对的画法，' : '球棍模型，原子是小球、化学键是棍，'}白底、国际通用配色，可以直接放进论文插图。</p>` + (dna
+      ? `<div class="legend"><span><i style="background:#e2574c"></i>A 腺嘌呤</span><span><i style="background:#3f86d8"></i>T 胸腺嘧啶</span><span><i style="background:#3aa864"></i>G 鸟嘌呤</span><span><i style="background:#f2b632"></i>C 胞嘧啶</span><span><i style="background:#8ea2b8"></i>主链</span></div>`
+      : `<div class="legend"><span><i style="background:#8e8e8e"></i>C 碳</span>${pep ? '' : '<span><i style="background:#ffffff"></i>H 氢</span>'}<span><i style="background:#ff0d0d"></i>O 氧</span><span><i style="background:#3050f8"></i>N 氮</span>${pep ? '<span><i style="background:#ffff30"></i>S 硫</span>' : ''}</div>`);
+    if (st === 'spacefill') h += `<p><b>空间填充：</b>原子按真实大小画，挨得很紧、互相嵌在一起，所以看不到“棍”（化学键）。它和球棍模型是同一个分子，只是画法不同：球棍看谁连着谁，空间填充看真实的体积和外形。你网上找到的那张皮质醇图就是这种画法。</p>
+      <div class="legend"><span><i style="background:#474747"></i>C 碳</span><span><i style="background:#ffffff"></i>H 氢</span><span><i style="background:#ff0d0d"></i>O 氧</span><span><i style="background:#3050f8"></i>N 氮</span>${dna ? '<span><i style="background:#ff8000"></i>P 磷</span>' : ''}${pep ? '<span><i style="background:#ffff30"></i>S 硫</span>' : ''}</div>`;
+    if (st === 'glass') h += `<p><b>玻璃质感：</b>透明外壳加内部发光，适合期刊封面、PPT、宣传物料。</p>`;
+    if (st === 'organic') h += `<p><b>有机肉质：</b>参照你发的那张图：肉质表面、暗红结节、内部微光、暗背景。${dna ? '发光结节在每个碱基对的中心，一共 12 个。' : '发光结节是氧原子和氮原子。'}</p>`;
+    h += `<p class="cap">演示中的成品由 3D 材质实时渲染生成。</p>`;
+  } else if (state.step === 4) {
+    h += `<h2>④ 锁形状：交给 AI 的约束图</h2>`;
+    h += `<p>图生图最大的风险是 AI 顺手把形状改了：多画一个原子，或者把六边形画成五边形。所以除了白模图，还要同时喂给 AI 这几张图，告诉它哪里是边、哪里近、哪里远：</p>`;
+    h += `<ul class="passes"><li><b>深度图：</b>越白越近，越黑越远。</li><li><b>法线图：</b>用颜色记录每个面朝哪个方向。</li><li><b>线稿：</b>只留轮廓线。</li></ul>`;
+    h += `<p>AI（比如 ControlNet 这类工具）只能在这些边界里上色、加质感，改不了结构。</p>`;
+    h += `<div class="note"><b>只有 2D 白模图时：</b>可以用 AI 从图片估算深度图和线稿，效果差一点但能用。有 3D 模型时，约束图是精确算出来的。</div>`;
+  } else {
+    const ref = mol.model; const items = dna ? dnaChecks(model) : pep ? pepChecks(model, ref) : smallChecks(model, ref, mol.formula);
+    const allOk = items.every((i) => i.ok);
+    h += `<h2>⑤ 质检：逐项核对，不合格不交付</h2>`;
+    h += `<p>AI 出图后，系统把成品和第 ① 步的标准答案逐项比对。点视图下方的“模拟 AI 画错”，看质检会拦下什么。</p>`;
+    h += `<div class="verdict ${allOk ? 'ok' : 'bad'}">${allOk ? '全部通过，可以交付' : `${items.filter((i) => !i.ok).length} 项不通过，这张图不会交给用户`}</div>`;
+    h += `<ul class="qc">${items.map((i) => `<li class="${i.ok ? 'ok' : 'bad'}"><span class="ic">${i.ok ? '✓' : '✗'}</span><div><b>${i.t}</b><small>${i.d}</small>${!i.ok && i.why ? `<small class="why">${i.why}</small>` : ''}</div></li>`).join('')}</ul>`;
+    h += `<div class="note"><b>不通过时：</b>降低 AI 的改动幅度重画一次；还不通过，就直接交付第 ③ 步的渲染图。</div>`;
+  }
+  N.innerHTML = h;
+}
+
+/* ---------------- events ---------------- */
+function selectMol(id, step) { state.mol = id; state.broken = false; if (step) state.step = step; render(); }
+$('chips').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; $('q').value = byId(b.dataset.id).zh; $('qmsg').textContent = ''; runPipeline(b.dataset.id); });
+$('steps').addEventListener('click', (e) => { const b = e.target.closest('.step'); if (!b) return; state.step = +b.dataset.step; render(); });
+$('seg').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.style) state.style = b.dataset.style;
+  if (b.dataset.pass) state.pass = b.dataset.pass;
+  if (b.dataset.break) state.broken = b.dataset.break === '1';
+  render();
+});
+$('spin').addEventListener('click', () => { state.spin = !state.spin; render(); });
+$('qform').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = $('q').value.trim().toLowerCase().replace(/\s+/g, '');
+  const hit = Object.entries(ALIASES).find(([, names]) => names.some((n) => n.replace(/\s+/g, '') === q));
+  if (!hit) { $('qmsg').textContent = q ? `演示版只内置了 7 个结构：多巴胺、血清素、肾上腺素、咖啡因、皮质醇、内啡肽、DNA。正式版会实时查询 PubChem（上亿种分子）和 PDB（20 多万个蛋白质结构）。` : '先输入一个名称，比如“多巴胺”。'; return; }
+  $('qmsg').textContent = ''; runPipeline(hit[0]);
+});
+let runTimer = [];
+function runPipeline(id) {
+  runTimer.forEach(clearTimeout); runTimer = [];
+  const steps = [...document.querySelectorAll('.step')];
+  state.style = state.step === 3 ? state.style : 'organic';
+  selectMol(id, 3);
+  if (reduceMotion) return;
+  steps.forEach((s, i) => { runTimer.push(setTimeout(() => s.classList.add('run'), i * 110)); runTimer.push(setTimeout(() => s.classList.remove('run'), 650 + i * 110)); });
+}
+
+/* ---------------- loop ---------------- */
+let visible = true;
+new IntersectionObserver((es) => { visible = es[0].isIntersecting; }).observe(view);
+function resize() {
+  if (!renderer) return;
+  const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return;
+  renderer.setSize(w, h, false); composer.setSize(w, h); labelR.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (fittedFor) { fittedFor = null; render(); }
+}
+new ResizeObserver(resize).observe(view);
+const clock = new THREE.Clock();
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (!renderer || !visible) return;
+  if (state.spin && performance.now() - userTouched > 2500) {
+    if (byId(state.mol).kind === 'dna') pivot.rotation.x += dt * 0.35; else pivot.rotation.y += dt * 0.3;
+  }
+  controls.update();
+  const look = lookNow();
+  if (LOOK[look].raw) {
+    if (look === 'depth') {
+      const R = radiusOf(byId(state.mol).model); const d = camera.position.distanceTo(controls.target);
+      camera.near = Math.max(0.05, d - R); camera.far = d + R; camera.updateProjectionMatrix();
+    }
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(null); renderer.render(scene, camera);
+  } else {
+    if (camera.far < 10 * camera.near) { const d = camera.position.distanceTo(controls.target); camera.near = d * 0.02; camera.far = d * 8; camera.updateProjectionMatrix(); }
+    renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    composer.render();
+  }
+  labelR.render(scene, camera);
+}
+resize(); render(); frame();
+</script>
+
+</html>
